@@ -2,7 +2,7 @@
 // Every call has a timeout, counts against the daily budget, and never logs keys.
 // AUTOPUBLISHER_FAKE_AI=1 returns fixed sample JSON (no network, no cost) for dry runs.
 import { getSetting } from '@/lib/settings';
-import { AutoConfig, getAutoConfig, KING_MAKER_BASE, ProviderId } from './config';
+import { AutoConfig, getAutoConfig, KING_MAKER_BASE, KING_MAKER_FAST_BASE, ProviderId } from './config';
 import { aiCallsToday, autoLog, countAiCall, setBackoff } from './log';
 import { outputBudget, parseJsonLoose, scrubSecrets } from './pure';
 export { outputBudget, thinkingModel } from './pure';
@@ -26,6 +26,7 @@ export type CompleteOpts = {
   timeoutMs?: number;
   skipBudget?: boolean;
   images?: { mime: string; data: string }[]; // base64 pictures for vision checks
+  fast?: boolean; // King Maker: use the fast gateway (short replies, answer guaranteed within ~30 s) — for the chatbot
 };
 
 export const isFakeAi = () => process.env.AUTOPUBLISHER_FAKE_AI === '1';
@@ -243,7 +244,7 @@ async function callOpenAiCompatible(id: ProviderId, key: string, model: string, 
   const isOpenAi = id === 'openai';
   const isKing = id === 'kingmaker';
   maxTokens = outputBudget(model, maxTokens);
-  const url = isOpenAi ? 'https://api.openai.com/v1/chat/completions' : isKing ? `${await kingMakerBase()}/chat/completions` : 'https://openrouter.ai/api/v1/chat/completions';
+  const url = isOpenAi ? 'https://api.openai.com/v1/chat/completions' : isKing ? `${o.fast ? kingMakerFastBase() : await kingMakerBase()}/chat/completions` : 'https://openrouter.ai/api/v1/chat/completions';
   // reasoning models (o-series, gpt-5) only accept the default temperature
   const reasoning = /^(o\d|gpt-5)/i.test(model.replace(/^openai\//, ''));
   const body: any = {
@@ -333,6 +334,12 @@ export const FAKE_ARTICLE = {
 };
 
 /** King Maker server address: Auto Publisher setting, then KING_MAKER_BASE_URL, then the default (no trailing slash) */
+/** King Maker fast gateway: trims prompts, caps reply length and always answers within ~30 s (used by the chatbot) */
+function kingMakerFastBase(): string {
+  const v = process.env.KING_MAKER_FAST_URL?.trim() || KING_MAKER_FAST_BASE;
+  return /^https:\/\//i.test(v) ? v.replace(/\/+$/, '') : KING_MAKER_FAST_BASE;
+}
+
 async function kingMakerBase(): Promise<string> {
   let v = '';
   try {

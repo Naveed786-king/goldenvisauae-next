@@ -5,6 +5,7 @@ import { deepMerge, maskSecrets, unmaskSecrets } from './pure';
 
 export type ProviderId = 'gemini' | 'claude' | 'openai' | 'openrouter' | 'kingmaker';
 export const KING_MAKER_BASE = 'https://ollama-lrok.srv2184834.hstgr.cloud/api/v1';
+export const KING_MAKER_FAST_BASE = 'https://king-maker.srv2184834.hstgr.cloud/api/v1';
 export const PROVIDERS: { id: ProviderId; name: string; keyHint: string; keyUrl: string }[] = [
   { id: 'gemini', name: 'Google Gemini', keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/apikey' },
   { id: 'claude', name: 'Claude (Anthropic)', keyHint: 'sk-ant-…', keyUrl: 'https://console.anthropic.com/settings/keys' },

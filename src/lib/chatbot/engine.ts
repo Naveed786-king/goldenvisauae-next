@@ -14,7 +14,7 @@ import { HANDOVER_REASONS, HandoverReason, cleanVisitorText, findContact, maskPe
 type Msg = { role: 'user' | 'bot'; text: string; at: string };
 export type ChatReply = { sessionId: string; reply: string; handover: null | { url: string; reason: string }; masked: boolean; ended?: boolean };
 
-const g = globalThis as unknown as { __chatKnow?: { at: number; text: string; posts: any[] }; __chatClean?: number };
+const g = globalThis as unknown as { __chatKnow?: { at: number; text: string; posts: any[]; lean: { facts: string; contact: string; faqs: { q: string; a: string; t: Set<string> }[] } }; __chatClean?: number };
 
 // ---------------------------------------------------------------- knowledge
 
@@ -31,7 +31,9 @@ async function knowledge() {
     `USEFUL PAGES: cost calculator /services/golden-visa-cost · apply online /apply · check visa status /check-visa-status · contact /contact`,
     `FAQ:\n${faqs.map((f) => `Q: ${f.question}\nA: ${stripHtml(f.answer)}`).join('\n')}`,
   ].join('\n\n');
-  g.__chatKnow = { at: Date.now(), text, posts: posts.map((p) => ({ ...p, t: new Set(terms(`${p.title} ${p.excerpt || ''}`)), body: stripHtml(p.content).slice(0, 1400) })) };
+  const contact = `CONTACT: WhatsApp +${String(site?.whatsapp || '').replace(/\D/g, '')}, phone ${site?.phoneDisplay || site?.phone || ''}, office hours ${site?.hours || ''}, address ${site?.address || ''}.\nUSEFUL PAGES: cost calculator /services/golden-visa-cost · apply online /apply · check visa status /check-visa-status · contact /contact`;
+  const lean = { facts: facts.text, contact, faqs: faqs.map((f) => ({ q: f.question, a: stripHtml(f.answer), t: new Set(terms(`${f.question} ${stripHtml(f.answer)}`)) })) };
+  g.__chatKnow = { at: Date.now(), text, lean, posts: posts.map((p) => ({ ...p, t: new Set(terms(`${p.title} ${p.excerpt || ''}`)), body: stripHtml(p.content).slice(0, 1400) })) };
   return g.__chatKnow;
 }
 
@@ -63,6 +65,18 @@ async function relatedPosts(question: string, locale: string, k: Awaited<ReturnT
     .sort((a, b) => b.s - a.s)
     .slice(0, 3)
     .map((x) => x.p);
+}
+
+/** Company facts (trimmed), contact, and only the FAQs that match the question (own AI server mode) */
+function leanKnowledge(k: Awaited<ReturnType<typeof knowledge>>, question: string) {
+  const q = new Set(terms(question));
+  const faqs = k.lean.faqs
+    .map((f) => { let s = 0; for (const w of q) if (f.t.has(w)) s++; return { f, s }; })
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .slice(0, 6)
+    .map(({ f }) => `Q: ${f.q}\nA: ${f.a.slice(0, 500)}`);
+  return [k.lean.facts.slice(0, 2500), k.lean.contact, faqs.length ? `FAQ:\n${faqs.join('\n')}` : ''].filter(Boolean).join('\n\n');
 }
 
 // ---------------------------------------------------------------- prompt
@@ -135,8 +149,12 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
 
   const k = await knowledge();
   const posts = await relatedPosts(text, input.locale, k);
-  const convo = history.slice(-10).map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${m.text}`).join('\n');
-  const prompt = `KNOWLEDGE:\n${k.text}\n\nARTICLES:\n${posts.map((p) => `[${p.title}] /blog/${p.slug}\n${p.body}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply.`;
+  // Own AI server (CPU): send only what this question needs, so the reply comes in seconds instead of minutes
+  const lean = cfg.provider === 'kingmaker';
+  const convo = history.slice(lean ? -6 : -10).map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${lean ? m.text.slice(0, 400) : m.text}`).join('\n');
+  const prompt = lean
+    ? `KNOWLEDGE:\n${leanKnowledge(k, text)}\n\nARTICLES:\n${posts.slice(0, 1).map((p) => `[${p.title}] /blog/${p.slug}\n${p.body.slice(0, 600)}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply (short: 2-5 sentences or a few bullets).`
+    : `KNOWLEDGE:\n${k.text}\n\nARTICLES:\n${posts.map((p) => `[${p.title}] /blog/${p.slug}\n${p.body}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply.`;
 
   let out: any;
   try {
@@ -156,7 +174,8 @@ async function askModel(cfg: ChatConfig, system: string, prompt: string) {
   const auto = await getAutoConfig();
   const key = cfg.key?.trim() || (await providerKey(auto, cfg.provider));
   if (!key) throw new AiError('config', `No API key for the chatbot (${cfg.provider})`);
-  const raw = await callModel(cfg.provider, key, cfg.model, { system, prompt, json: true, temperature: 0.3, maxTokens: 900, timeoutMs: 45_000 });
+  const own = cfg.provider === 'kingmaker';
+  const raw = await callModel(cfg.provider, key, cfg.model, { system, prompt, json: true, temperature: 0.3, maxTokens: own ? 350 : 900, timeoutMs: own ? 40_000 : 45_000, fast: own });
   const v = parseJsonLoose(raw);
   if (!v || typeof v !== 'object') return { reply: stripHtml(raw).slice(0, 800), handover: null };
   return v;
