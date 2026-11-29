@@ -81,15 +81,20 @@ function leanKnowledge(k: Awaited<ReturnType<typeof knowledge>>, question: strin
 
 /** A question that clearly matches one of our FAQs gets that FAQ's answer at once (no AI wait) */
 function instantFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): string | null {
-  const q = [...new Set(terms(question))];
-  if (q.length < 2 || /\b(apply|start|quote|human|agent|consultant|person|call me|whatsapp)\b/i.test(question)) return null;
+  // words that appear in almost every question say nothing about WHICH question it is
+  const GENERIC = new Set(['golden', 'visa', 'uae', 'dubai', 'abu', 'dhabi', 'emirat', 'resid', 'residency', 'year', '10', 'ten', 'get', 'need', 'want', 'can', 'how', 'what', 'much', 'long', 'do', 'does', 'my', 'me', 'for', 'about', 'tell', 'please']);
+  const specific = (xs: Iterable<string>) => [...new Set(xs)].filter((w) => !GENERIC.has(w));
+  const q = specific(terms(question));
+  if (q.length < 1 || /\b(apply|start|quote|human|agent|consultant|person|call me|whatsapp)\b/i.test(question)) return null;
   let best: { a: string; s: number } | null = null;
   for (const f of k.lean.faqs) {
-    if (!f.qt.size) continue;
+    const ft = specific(f.qt);
+    if (!ft.length) continue;
     let hit = 0;
-    for (const w of q) if (f.qt.has(w)) hit++;
-    const s = Math.min(hit / q.length, hit / f.qt.size);
-    if (hit >= 2 && s >= 0.6 && (!best || s > best.s)) best = { a: f.a, s };
+    for (const w of q) if (ft.includes(w)) hit++;
+    // every specific word of the question must be in the FAQ question, and most of the FAQ's words in the question
+    const s = Math.min(hit / q.length, hit / ft.length);
+    if (hit === q.length && s >= 0.67 && (!best || s > best.s)) best = { a: f.a, s };
   }
   return best ? best.a.slice(0, 700) : null;
 }
