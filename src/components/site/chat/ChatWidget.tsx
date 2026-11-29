@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { MessageCircle, Send, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { MessageCircle, RotateCcw, Send, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { useLocale, useT } from '@/components/site/SiteProvider';
 import { SocialIcon } from '@/components/ui/Icon';
 import type { ChatWidgetConfig } from './ChatLoader';
@@ -120,6 +120,12 @@ export default function ChatWidget({ cfg }: { cfg: ChatWidgetConfig }) {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   }, [state.messages, busy, open]);
 
+  function newChat() {
+    const v = { visitorId: state.visitorId, messages: [] as Msg[] };
+    setState(v);
+    persist(v);
+  }
+
   async function send(text: string) {
     const msg = text.trim();
     if (!msg || busy) return;
@@ -133,7 +139,8 @@ export default function ChatWidget({ cfg }: { cfg: ChatWidgetConfig }) {
       const bot: Msg = r.ok ? { role: 'bot', text: d.reply, wa: d.handover?.url } : { role: 'bot', text: d.error || t('Sorry, something went wrong. Please try again.') };
       // the server removed an ID/card number: hide it on this screen too
       const shown = d.masked ? next.messages.map((m, i) => (i === next.messages.length - 1 ? { ...m, text: m.text.replace(/\b784[-\s]?\d{4}[-\s]?\d{7}[-\s]?\d\b|\b(?:\d[ -]?){13,19}\b|\b[A-Z]{1,2}\d{6,9}\b/g, '••••') } : m)) : next.messages;
-      const v = { ...next, sessionId: d.sessionId || next.sessionId, messages: [...shown, bot] };
+      // a full chat (message limit reached) ends here: the next message starts a fresh chat
+      const v = { ...next, sessionId: d.ended ? undefined : d.sessionId || next.sessionId, messages: [...shown, bot] };
       setState(v);
       persist(v);
     } catch (e) {
@@ -159,6 +166,9 @@ export default function ChatWidget({ cfg }: { cfg: ChatWidgetConfig }) {
               <p className="truncate text-sm font-semibold">{cfg.botName}</p>
               <p className="text-[0.7rem] opacity-75">{t('AI assistant · replies instantly')}</p>
             </div>
+            <button type="button" onClick={newChat} disabled={busy} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10 disabled:opacity-40" aria-label={t('New chat')} title={t('New chat')}>
+              <RotateCcw className="h-4 w-4" />
+            </button>
             <button type="button" onClick={() => setOpen(false)} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10" aria-label={t('Close')}>
               <X className="h-4 w-4" />
             </button>

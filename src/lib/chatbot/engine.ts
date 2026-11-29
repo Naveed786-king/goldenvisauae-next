@@ -180,7 +180,8 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   const idNote = masked.length ? '\n(Note to assistant: the visitor typed an ID or card number; it was removed. Remind them not to share it.)' : '';
 
   // limits: messages per chat, replies per day
-  if (session.count >= cfg.maxMessagesPerChat) return finish('Thank you for chatting with us! For anything else, a consultant will gladly continue with you on WhatsApp.', 'human');
+  // chat is full: say so once, and tell the widget to start a fresh chat for the next message
+  if (session.count >= cfg.maxMessagesPerChat) return { ...(await finish('Thank you for chatting with us! For anything else, a consultant will gladly continue with you on WhatsApp. You can also send a new message to start a fresh chat.', 'human')), ended: true };
   const used = await repliesToday();
   if (cfg.maxRepliesPerDay > 0 && used >= cfg.maxRepliesPerDay) return finish('Our assistant is resting for today — a consultant will answer you on WhatsApp right away.', 'human');
 

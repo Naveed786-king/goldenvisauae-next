@@ -7,6 +7,7 @@ export const UI_STRINGS: string[] = [
   "A senior consultant reviews your profile and replies the same working day.",
   "Address",
   "AI assistant · replies instantly",
+  "New chat",
   "All",
   "Already have an account?",
   "Amer Services",
