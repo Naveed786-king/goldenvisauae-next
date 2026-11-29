@@ -14,7 +14,7 @@ import { HANDOVER_REASONS, HandoverReason, cleanVisitorText, findContact, maskPe
 type Msg = { role: 'user' | 'bot'; text: string; at: string };
 export type ChatReply = { sessionId: string; reply: string; handover: null | { url: string; reason: string }; masked: boolean; ended?: boolean };
 
-const g = globalThis as unknown as { __chatKnow?: { at: number; text: string; posts: any[]; lean: { facts: string; contact: string; faqs: { q: string; a: string; t: Set<string> }[] } }; __chatClean?: number };
+const g = globalThis as unknown as { __chatKnow?: { at: number; text: string; posts: any[]; lean: { facts: string; contact: string; faqs: { q: string; a: string; t: Set<string>; qt: Set<string> }[] } }; __chatClean?: number };
 
 // ---------------------------------------------------------------- knowledge
 
@@ -32,7 +32,7 @@ async function knowledge() {
     `FAQ:\n${faqs.map((f) => `Q: ${f.question}\nA: ${stripHtml(f.answer)}`).join('\n')}`,
   ].join('\n\n');
   const contact = `CONTACT: WhatsApp +${String(site?.whatsapp || '').replace(/\D/g, '')}, phone ${site?.phoneDisplay || site?.phone || ''}, office hours ${site?.hours || ''}, address ${site?.address || ''}.\nUSEFUL PAGES: cost calculator /services/golden-visa-cost · apply online /apply · check visa status /check-visa-status · contact /contact`;
-  const lean = { facts: facts.text, contact, faqs: faqs.map((f) => ({ q: f.question, a: stripHtml(f.answer), t: new Set(terms(`${f.question} ${stripHtml(f.answer)}`)) })) };
+  const lean = { facts: facts.text, contact, faqs: faqs.map((f) => ({ q: f.question, a: stripHtml(f.answer), t: new Set(terms(`${f.question} ${stripHtml(f.answer)}`)), qt: new Set(terms(f.question)) })) };
   g.__chatKnow = { at: Date.now(), text, lean, posts: posts.map((p) => ({ ...p, t: new Set(terms(`${p.title} ${p.excerpt || ''}`)), body: stripHtml(p.content).slice(0, 1400) })) };
   return g.__chatKnow;
 }
@@ -74,9 +74,24 @@ function leanKnowledge(k: Awaited<ReturnType<typeof knowledge>>, question: strin
     .map((f) => { let s = 0; for (const w of q) if (f.t.has(w)) s++; return { f, s }; })
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s)
-    .slice(0, 6)
-    .map(({ f }) => `Q: ${f.q}\nA: ${f.a.slice(0, 500)}`);
-  return [k.lean.facts.slice(0, 2500), k.lean.contact, faqs.length ? `FAQ:\n${faqs.join('\n')}` : ''].filter(Boolean).join('\n\n');
+    .slice(0, 3)
+    .map(({ f }) => `Q: ${f.q}\nA: ${f.a.slice(0, 350)}`);
+  return [k.lean.facts.slice(0, 1500), k.lean.contact, faqs.length ? `FAQ:\n${faqs.join('\n')}` : ''].filter(Boolean).join('\n\n');
+}
+
+/** A question that clearly matches one of our FAQs gets that FAQ's answer at once (no AI wait) */
+function instantFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): string | null {
+  const q = [...new Set(terms(question))];
+  if (q.length < 2 || /\b(apply|start|quote|human|agent|consultant|person|call me|whatsapp)\b/i.test(question)) return null;
+  let best: { a: string; s: number } | null = null;
+  for (const f of k.lean.faqs) {
+    if (!f.qt.size) continue;
+    let hit = 0;
+    for (const w of q) if (f.qt.has(w)) hit++;
+    const s = Math.min(hit / q.length, hit / f.qt.size);
+    if (hit >= 2 && s >= 0.6 && (!best || s > best.s)) best = { a: f.a, s };
+  }
+  return best ? best.a.slice(0, 700) : null;
 }
 
 // ---------------------------------------------------------------- prompt
@@ -151,9 +166,13 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   const posts = await relatedPosts(text, input.locale, k);
   // Own AI server (CPU): send only what this question needs, so the reply comes in seconds instead of minutes
   const lean = cfg.provider === 'kingmaker';
-  const convo = history.slice(lean ? -6 : -10).map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${lean ? m.text.slice(0, 400) : m.text}`).join('\n');
+  if (lean && input.locale === 'en' && !masked.length) {
+    const quick = instantFaq(k, text);
+    if (quick) { await countReply(); return finish(quick, null); }
+  }
+  const convo = history.slice(lean ? -4 : -10).map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${lean ? m.text.slice(0, 300) : m.text}`).join('\n');
   const prompt = lean
-    ? `KNOWLEDGE:\n${leanKnowledge(k, text)}\n\nARTICLES:\n${posts.slice(0, 1).map((p) => `[${p.title}] /blog/${p.slug}\n${p.body.slice(0, 600)}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply (short: 2-5 sentences or a few bullets).`
+    ? `KNOWLEDGE:\n${leanKnowledge(k, text)}\n\nARTICLES:\n${posts.slice(0, 1).map((p) => `[${p.title}] /blog/${p.slug}\n${p.body.slice(0, 300)}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply (short: 2-5 sentences or a few bullets).`
     : `KNOWLEDGE:\n${k.text}\n\nARTICLES:\n${posts.map((p) => `[${p.title}] /blog/${p.slug}\n${p.body}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply.`;
 
   let out: any;
