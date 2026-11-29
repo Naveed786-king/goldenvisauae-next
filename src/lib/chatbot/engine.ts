@@ -94,6 +94,23 @@ function instantFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string):
   return best ? best.a.slice(0, 700) : null;
 }
 
+/** The language the visitor actually wrote in (the website language is only a fallback) */
+export function visitorLanguage(text: string, locale: string): string {
+  const t = String(text || '');
+  if (/[\u0679\u0688\u0691\u06BA\u06BE\u06C1\u06D2]/.test(t)) return 'Urdu';
+  if (/[\u0600-\u06FF]/.test(t)) return /[\u067E\u0686\u0698\u06AF\u06CC]/.test(t) && !/[\u0629\u0623\u0625]/.test(t) ? 'Persian' : 'Arabic';
+  if (/[\u0900-\u097F]/.test(t)) return 'Hindi';
+  if (/[\u0400-\u04FF]/.test(t)) return 'Russian';
+  if (/[\u4E00-\u9FFF]/.test(t)) return 'Chinese';
+  if (/[\u0980-\u09FF]/.test(t)) return 'Bengali';
+  if (/[\u0B80-\u0BFF]/.test(t)) return 'Tamil';
+  if (/[\u0D00-\u0D7F]/.test(t)) return 'Malayalam';
+  if (/\b(hai|hain|kya|kaise|kitna|kitne|kitni|mujhe|mera|meri|chahiye|ke liye|ka|ki|nahi|aap|kab|kaun|karna|milega|lagta|lagega|batao|bataiye)\b/i.test(t) && (t.match(/\b(hai|hain|kya|kaise|kitna|kitne|kitni|mujhe|mera|meri|chahiye|liye|nahi|aap|kab|kaun|karna|milega|lagta|lagega|batao|bataiye)\b/gi) || []).length >= 2) return 'Hinglish (Hindi/Urdu written in English letters, like the visitor)';
+  const names: Record<string, string> = { en: 'English', ar: 'Arabic', ru: 'Russian', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', tr: 'Turkish', zh: 'Chinese', hi: 'Hindi', ur: 'Urdu', fa: 'Persian', pt: 'Portuguese' };
+  if (/^[\x00-\x7F\s]*$/.test(t)) return 'English';
+  return names[locale] || 'the same language as the visitor';
+}
+
 // ---------------------------------------------------------------- prompt
 
 function systemPrompt(cfg: ChatConfig, locale: string) {
@@ -166,18 +183,19 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   const posts = await relatedPosts(text, input.locale, k);
   // Own AI server (CPU): send only what this question needs, so the reply comes in seconds instead of minutes
   const lean = cfg.provider === 'kingmaker';
-  if (lean && input.locale === 'en' && !masked.length) {
+  const lang = visitorLanguage(text, input.locale);
+  if (lean && lang === 'English' && !masked.length) {
     const quick = instantFaq(k, text);
     if (quick) { await countReply(); return finish(quick, null); }
   }
   const convo = history.slice(lean ? -4 : -10).map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${lean ? m.text.slice(0, 300) : m.text}`).join('\n');
   const prompt = lean
-    ? `KNOWLEDGE:\n${leanKnowledge(k, text)}\n\nARTICLES:\n${posts.slice(0, 1).map((p) => `[${p.title}] /blog/${p.slug}\n${p.body.slice(0, 300)}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply (short: 2-5 sentences or a few bullets).`
-    : `KNOWLEDGE:\n${k.text}\n\nARTICLES:\n${posts.map((p) => `[${p.title}] /blog/${p.slug}\n${p.body}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply.`;
+    ? `KNOWLEDGE:\n${leanKnowledge(k, text)}\n\nARTICLES:\n${posts.slice(0, 1).map((p) => `[${p.title}] /blog/${p.slug}\n${p.body.slice(0, 300)}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply (short: 2-5 sentences or a few bullets).\nLANGUAGE: the visitor wrote in ${lang}. Write "reply" and "whatsappMessage" in ${lang} only.`
+    : `KNOWLEDGE:\n${k.text}\n\nARTICLES:\n${posts.map((p) => `[${p.title}] /blog/${p.slug}\n${p.body}`).join('\n\n') || '—'}\n\nCONVERSATION SO FAR:\n${convo}${idNote}\n\nWrite the assistant's next reply.\nLANGUAGE: the visitor wrote in ${lang}. Write "reply" and "whatsappMessage" in ${lang} only.`;
 
   let out: any;
   try {
-    out = isFakeAi() || process.env.CHATBOT_FAKE_AI === '1' ? fakeReply(text) : await askModel(cfg, systemPrompt(cfg, input.locale), prompt);
+    out = isFakeAi() || process.env.CHATBOT_FAKE_AI === '1' ? fakeReply(text) : await askModel(cfg, systemPrompt(cfg, input.locale), prompt, /^[\x00-\x7F\s]*$/.test(text) ? 350 : 750);
     await countReply();
   } catch (e: any) {
     console.error('[chatbot]', e instanceof AiError ? e.message : e);
@@ -189,14 +207,20 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   return finish(reply, reason, { name: out?.name, topic: out?.topic, wa: out?.whatsappMessage ? maskPersonalIds(String(out.whatsappMessage)).text : undefined });
 }
 
-async function askModel(cfg: ChatConfig, system: string, prompt: string) {
+async function askModel(cfg: ChatConfig, system: string, prompt: string, ownMax = 350) {
   const auto = await getAutoConfig();
   const key = cfg.key?.trim() || (await providerKey(auto, cfg.provider));
   if (!key) throw new AiError('config', `No API key for the chatbot (${cfg.provider})`);
   const own = cfg.provider === 'kingmaker';
-  const raw = await callModel(cfg.provider, key, cfg.model, { system, prompt, json: true, temperature: 0.3, maxTokens: own ? 350 : 900, timeoutMs: own ? 40_000 : 45_000, fast: own });
+  const raw = await callModel(cfg.provider, key, cfg.model, { system, prompt, json: true, temperature: 0.3, maxTokens: own ? ownMax : 900, timeoutMs: own ? 40_000 : 45_000, fast: own });
   const v = parseJsonLoose(raw);
-  if (!v || typeof v !== 'object') return { reply: stripHtml(raw).slice(0, 800), handover: null };
+  if (!v || typeof v !== 'object') {
+    // a reply cut short or slightly broken JSON: take just the "reply" text, never show code to the visitor
+    const m = String(raw).match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    let reply = m ? m[1] : stripHtml(raw);
+    if (m) { try { reply = JSON.parse(`"${reply.replace(/\\$/, '')}"`); } catch { reply = reply.replace(/\\n/g, '\n').replace(/\\"/g, '"'); } }
+    return { reply: reply.replace(/^\s*\{.*$/s, '').trim().slice(0, 800) || 'Could you tell me a little more about your situation?', handover: null };
+  }
   return v;
 }
 
