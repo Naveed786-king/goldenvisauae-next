@@ -290,7 +290,11 @@ function AiTab({ cfg, patch, providers, act }: { cfg: any; patch: (fn: (c: any) 
         <div className="grid gap-5 p-5 md:grid-cols-2">
           <div>
             <label className="admin-label">Picture provider</label>
-            <p className="admin-input bg-gray-50 text-sm">ChatGPT (OpenAI) only, for every picture on the blog. Gemini is never used for pictures.</p>
+            <select className="admin-input" value={cfg.images.provider === 'kingmaker' ? 'kingmaker' : 'openai'} onChange={(e) => patch((c) => ((c.images.provider = e.target.value), c))}>
+              <option value="openai">ChatGPT (OpenAI) — paid, about 1 minute per picture</option>
+              <option value="kingmaker">King Maker (our own AI server) — free, about 3–5 minutes per picture</option>
+            </select>
+            <p className="mt-1 text-xs text-gray-500">King Maker paints the photo; the site writes the title, cards and logo on it, so the words are always exact. It uses the King Maker API key from AI providers. Gemini is never used for pictures.</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

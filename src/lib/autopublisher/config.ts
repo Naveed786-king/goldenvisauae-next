@@ -30,7 +30,7 @@ export type AutoConfig = {
   providers: Record<ProviderId, { key: string; model: string; baseUrl?: string }>;
   useTranslationGeminiKey: boolean; // reuse the Gemini key from Languages when none is set here
   images: {
-    provider: 'openai' | 'gemini';
+    provider: 'openai' | 'gemini' | 'kingmaker'; // kingmaker = our own AI server (free)
     openaiModel: string;
     geminiModel: string;
     quality: 'low' | 'medium' | 'high';
@@ -141,7 +141,8 @@ export async function saveAutoConfig(incoming: Partial<AutoConfig>): Promise<Aut
   next.images.officialSymbols = next.images.officialSymbols === true;
   next.images.saveCredit = next.images.saveCredit !== false;
   next.images.coverOpenAiOnly = true;
-  next.images.provider = 'openai'; // all pictures come from ChatGPT only // featured images always come from ChatGPT, never another picture AI
+  // pictures come from ChatGPT (OpenAI) or from our own King Maker server; never Gemini
+  next.images.provider = next.images.provider === 'kingmaker' ? 'kingmaker' : 'openai';
   // the credit saver never pays for the most expensive picture quality
   if (next.images.saveCredit && next.images.quality === 'high') next.images.quality = 'medium';
   next.images.visaCard = next.images.visaCard === 'off' ? 'off' : 'auto';

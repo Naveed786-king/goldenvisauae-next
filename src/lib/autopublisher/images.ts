@@ -3,7 +3,7 @@
 import sharp from 'sharp';
 import { prisma } from '@/lib/db';
 import { savePublicFile } from '@/lib/upload';
-import { AutoConfig } from './config';
+import { AutoConfig, KING_MAKER_FAST_BASE } from './config';
 import { AiError, completeJson, http, isFakeAi, providerKey } from './ai';
 import { autoLog, countAiCall } from './log';
 import { pickSceneTypes, sceneType } from './scene-types';
@@ -28,10 +28,12 @@ export { buildImagePrompt, peopleAllowed } from './image-prompt';
 
 export async function generateImage(prompt: string, cfg: AutoConfig, reference?: Buffer | null, opts: { openaiOnly?: boolean } = {}): Promise<Buffer> {
   if (isFakeAi()) return fakeImage(prompt);
-  // every picture on the blog (cover and inside pictures) comes only from ChatGPT (OpenAI): no other picture AI
-  // is ever used. When OpenAI is not available (no credit, wrong key) the article waits and tries again
-  // later (every 30 minutes).
   void opts;
+  // our own King Maker server: free, a few minutes per picture. When it is busy or restarting the article
+  // waits and tries again later, like when ChatGPT has no credit.
+  if (cfg.images.provider === 'kingmaker') return kingMakerPicture(prompt, cfg);
+  // otherwise every picture comes only from ChatGPT (OpenAI). When OpenAI is not available (no credit,
+  // wrong key) the article waits and tries again later (every 30 minutes).
   try {
     const out = await generateWith('openai', prompt, cfg, reference);
     return out;
@@ -65,6 +67,24 @@ async function generateWith(which: 'openai' | 'gemini', prompt: string, cfg: Aut
     throw new AiError('config', `None of the OpenAI picture models works on this account (${tried.join(', ')}). Verify the organization at platform.openai.com → Settings → Organization.`);
   }
   return geminiPicture(key, prompt, cfg, reference);
+}
+
+/** King Maker (own server): OpenAI-style /images/generations; paints a clean photo, our site draws the words */
+async function kingMakerPicture(prompt: string, cfg: AutoConfig): Promise<Buffer> {
+  const key = await providerKey(cfg, 'kingmaker');
+  if (!key) throw new AiError('config', 'No King Maker API key for pictures. Add it under AI providers → King Maker.');
+  await countAiCall();
+  const base = (process.env.KING_MAKER_FAST_URL?.trim() || KING_MAKER_FAST_BASE).replace(/\/+$/, '');
+  let j: any;
+  try {
+    j = await http(`${base}/images/generations`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ prompt, size: '1536x864', n: 1 }) }, 20 * 60_000, 'King Maker pictures');
+  } catch (e: any) {
+    if (e instanceof AiError && e.kind === 'auth') throw new AiError('config', `King Maker refused the API key: ${e.message.slice(0, 160)}`);
+    throw new AiError('quota', `Waiting for King Maker pictures: ${String(e?.message || e).slice(0, 200)}`);
+  }
+  const b64 = j?.data?.[0]?.b64_json;
+  if (!b64) throw new AiError('quota', `Waiting for King Maker pictures: ${String(j?.error?.message || j?.streamError || 'no picture').slice(0, 200)}`);
+  return Buffer.from(b64, 'base64');
 }
 
 const OPENAI_IMAGE_MODELS = ['gpt-image-2', 'gpt-image-1.5', 'gpt-image-1', 'gpt-image-1-mini'];
@@ -403,7 +423,9 @@ const SERIOUS = /text|letter|number|digit|logo|watermark|brand|finger|hand|face|
  * Saves WebP files (cover 1600×900 + Open Graph 1200×630, inline 1200 wide).
  */
 export async function producePicture(spec: PictureSpec, ctx: { topic: string; focusKeyword: string; variant: number; jobId?: string; summary?: string; headings?: string[]; articleText?: string }, cfg: AutoConfig): Promise<PictureResult> {
-  if (cfg.images.coverStyle === 'design' && !isFakeAi()) {
+  // King Maker paints photos (no words), so its covers use the banner design: our site draws the words
+  const style = cfg.images.provider === 'kingmaker' && cfg.images.coverStyle === 'design' ? 'banner' : cfg.images.coverStyle;
+  if (style === 'design' && !isFakeAi()) {
     const designed = await produceDesigned(spec, ctx, cfg);
     if (designed.ok === true) return designed;
     // no plain stock-style photo instead: a cover is always a ChatGPT design (the article makes a new design
@@ -413,7 +435,7 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   }
   const reasons: string[] = [];
   // covers in "banner" style: the AI makes the photo, the title/cards/logo are drawn on top in the site's style
-  const banner = spec.kind === 'cover' && cfg.images.coverStyle === 'banner';
+  const banner = spec.kind === 'cover' && style === 'banner';
   const brand = banner || cfg.images.showLogo ? await coverBrand(cfg) : null;
   const words = banner ? await coverText({ title: ctx.topic, summary: ctx.summary, headings: ctx.headings, facts: (await companyFacts(cfg).catch(() => ({ text: '' }))).text }) : null;
   // a title about a visa gets the gold UAE GOLDEN VISA card on its cover (drawn by us, so the lettering is exact)
