@@ -113,6 +113,27 @@ function bestFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): st
   return best ? best.a.slice(0, 700) : null;
 }
 
+/** Instant answers for greetings and the most common general questions (no AI wait at all) */
+const GREET: Record<string, string> = {
+  English: 'Hello! 👋 I can help with the UAE Golden Visa — eligibility, costs, property route, family visas and timelines. What would you like to know?',
+  Arabic: 'مرحباً! 👋 يمكنني مساعدتك في الإقامة الذهبية الإماراتية — الأهلية والتكاليف ومسار العقار وتأشيرات العائلة والمدة. ماذا تود أن تعرف؟',
+  Hindi: 'नमस्ते! 👋 मैं UAE गोल्डन वीज़ा में मदद कर सकता हूँ — योग्यता, खर्च, प्रॉपर्टी रूट, फैमिली वीज़ा और समय। आप क्या जानना चाहेंगे?',
+  Urdu: 'السلام علیکم! 👋 میں UAE گولڈن ویزا میں مدد کر سکتا ہوں — اہلیت، اخراجات، پراپرٹی روٹ، فیملی ویزا اور وقت۔ آپ کیا جاننا چاہیں گے؟',
+  'Hinglish (Hindi/Urdu written in English letters, like the visitor)': 'Hello! 👋 Main UAE Golden Visa mein madad kar sakta hoon — eligibility, cost, property route, family visa aur timeline. Aap kya jaanna chahte hain?',
+  Russian: 'Здравствуйте! 👋 Помогу с «золотой визой» ОАЭ — требования, стоимость, недвижимость, визы для семьи и сроки. Что вас интересует?',
+  Chinese: '您好！👋 我可以帮您了解阿联酋黄金签证——申请条件、费用、房产途径、家属签证和办理时间。您想了解什么？',
+};
+const GENERAL: { re: RegExp; a: string }[] = [
+  { re: /\b(what('?s| is)( the| a)? (uae |dubai )?golden visa|golden visa (meaning|explained)|tell me about (the )?golden visa)\b/i, a: 'The UAE Golden Visa is a 10-year renewable residency for investors, property owners, entrepreneurs, skilled professionals and other talent. You do not need an employer sponsor, you can stay outside the UAE without losing it, and you can sponsor your family. Want to check which route fits you?' },
+  { re: /\b(who is eligible|eligib|qualify|who can (apply|get))\b/i, a: 'Main routes: property owners (AED 2 million or more), investors and entrepreneurs, skilled professionals, outstanding talent, top students, and others set by the UAE authorities. Tell me a little about yourself and I will point you to the right route.' },
+];
+function instantGeneral(text: string, lang: string): string | null {
+  const t = text.trim();
+  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好)\b/i.test(t)) return GREET[lang] || GREET.English;
+  if (lang === 'English') for (const g of GENERAL) if (g.re.test(t)) return g.a;
+  return null;
+}
+
 const BUSY_REPLY: Record<string, string> = {
   English: 'Good question! Our consultant can give you the exact answer for your case right now — tap WhatsApp below and we will reply in minutes.',
   Arabic: 'سؤال ممتاز! يمكن لمستشارنا أن يعطيك الإجابة الدقيقة لحالتك الآن — اضغط على واتساب بالأسفل وسنرد خلال دقائق.',
@@ -219,6 +240,10 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   // Own AI server (CPU): send only what this question needs, so the reply comes in seconds instead of minutes
   const lean = cfg.provider === 'kingmaker';
   const lang = visitorLanguage(text, input.locale);
+  if (lean && !masked.length) {
+    const general = instantGeneral(text, lang);
+    if (general) { await countReply(); return finish(general, null); }
+  }
   if (lean && lang === 'English' && !masked.length) {
     const quick = instantFaq(k, text);
     if (quick) { await countReply(); return finish(quick, null); }
