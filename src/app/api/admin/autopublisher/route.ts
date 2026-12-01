@@ -82,7 +82,8 @@ export async function POST(req: Request) {
       const posts = (await prisma.post.findMany({ where, orderBy: { publishedAt: 'desc' }, take: 400 })).filter((p) => body.slug || !isGuideCover(p.cover)).slice(0, Math.min(50, Number(body.limit) || 10));
       const done: string[] = [];
       for (const p of posts) {
-        const spec = guideSpecFrom({ title: p.title, category: p.category, excerpt: p.excerpt || '', contentHtml: p.content });
+        const qa = p.content.match(/<div class="quick-answer">[\s\S]*?<p>(?!<strong>)([\s\S]*?)<\/p>/i)?.[1] || '';
+        const spec = guideSpecFrom({ title: p.title, category: p.category, excerpt: p.excerpt || '', quickAnswer: qa, contentHtml: p.content.replace(/<div class="quick-answer">[\s\S]*?<\/div>/i, '') });
         const made = await makeGuideCover(spec, slugify(p.slug, 40), `${p.title} — ${spec.points.map((x) => x.text).slice(0, 2).join(', ')}`.slice(0, 250), cfg);
         await saveGuideSpec(p.id, spec);
         await prisma.post.update({ where: { id: p.id }, data: { cover: made.url } });

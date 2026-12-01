@@ -8,7 +8,8 @@ import sharp, { type OverlayOptions } from 'sharp';
 import { COVER_ICONS, iconSvg, type CoverBrand } from './cover-design';
 import { guaranteeFound, stripHtml } from './text';
 
-export type GuidePoint = { text: string; icon: string };
+// src: where the point came from in the article (so the same point can be taken from a translation)
+export type GuidePoint = { text: string; icon: string; src?: { t: 'li' | 'qa' | 'h2'; n: number } };
 export type GuideSpec = {
   v: 1;
   kicker: string; // category pill, e.g. "Golden Visa"
@@ -54,7 +55,8 @@ export function iconFor(text: string, used: string[] = []): string {
   return hits.find((n) => !used.includes(n)) || hits[0] || FALLBACK_ICONS.find((n) => !used.includes(n)) || 'check';
 }
 
-const clean = (s: string) => stripHtml(String(s || '')).replace(/\s+/g, ' ').replace(/^[\s\-–—•*·\d.)]+/, '').trim();
+// plain text; a leading bullet or list number ("•", "1.", "2)") is removed, a year like "2026 rules" is kept
+const clean = (s: string) => stripHtml(String(s || '')).replace(/\s+/g, ' ').trim().replace(/^(?:[\-–—•*·]+\s*|\d{1,2}[.)]\s+)/, '').trim();
 
 /** A key point short enough for the card: the first clause when it is long enough, else cut at a word */
 export function shortPoint(s: string, max = 58): string {
@@ -70,37 +72,35 @@ const safe = (s: string) => !guaranteeFound(s).length && !/\b(guarantee|100%|ins
 
 /** The cover's words, taken from the finished article itself (its lists, quick answer and headings) */
 export function guideSpecFrom(a: { title: string; category?: string; excerpt?: string; quickAnswer?: string; contentHtml?: string; focusKeyword?: string }): GuideSpec {
-  const html = String(a.contentHtml || '');
-  const sections = html.split(/(?=<h2[\s>])/i);
-  const cand: string[] = [];
+  const src = articleParts(a.contentHtml || '', a.quickAnswer || '');
+  const cand: { text: string; src: { t: 'li' | 'qa' | 'h2'; n: number } }[] = [];
   // list items are short facts; at most 2 from each section so the card covers the whole article
-  for (const sec of sections) {
-    let n = 0;
-    for (const m of sec.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
-      const t = clean(m[1]);
-      if (t.length >= 12 && !/\?$/.test(t) && n < 2) {
-        cand.push(t);
-        n++;
-      }
+  const perSection = new Map<number, number>();
+  src.li.forEach((li, n) => {
+    const t = clean(li.text);
+    const used = perSection.get(li.section) || 0;
+    if (t.length >= 12 && !/\?$/.test(t) && used < 2) {
+      perSection.set(li.section, used + 1);
+      cand.push({ text: t, src: { t: 'li', n } });
     }
-  }
-  for (const s of clean(a.quickAnswer || '').split(/(?<=[.!])\s+/)) if (s.length >= 20) cand.push(s);
-  for (const m of html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)) {
-    const t = clean(m[1]);
-    if (t && !/\?$/.test(t) && !/^(faq|frequently|conclusion|final|summary|how we can help)/i.test(t)) cand.push(t);
-  }
+  });
+  src.qa.forEach((q, n) => q.length >= 20 && cand.push({ text: q, src: { t: 'qa', n } }));
+  src.h2.forEach((h, n) => {
+    const t = clean(h);
+    if (t && !/\?$/.test(t) && !/^(faq|frequently|conclusion|final|summary|how we can help)/i.test(t)) cand.push({ text: t, src: { t: 'h2', n } });
+  });
   const points: GuidePoint[] = [];
   const seen = new Set<string>();
   for (const c of cand) {
-    const text = shortPoint(c);
+    const text = shortPoint(c.text);
     const key = text.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
     if (text.length < 10 || seen.has(key) || !safe(text)) continue;
     seen.add(key);
-    points.push({ text, icon: iconFor(text, points.map((p) => p.icon)) });
+    points.push({ text, icon: iconFor(text, points.map((p) => p.icon)), src: c.src });
     if (points.length === 5) break;
   }
-  const { main, rest } = splitColon(a.title);
-  const sub = rest || shortPoint(a.excerpt || '', 60);
+  const { rest } = splitColon(a.title);
+  const sub = rest || shortClause(a.excerpt || '', 64);
   return {
     v: 1,
     kicker: shortPoint(a.category || 'Golden Visa', 28),
@@ -114,15 +114,54 @@ export function guideSpecFrom(a: { title: string; category?: string; excerpt?: s
       { text: 'WhatsApp support', icon: 'support' },
     ],
     readMore: 'Read more at',
-    motif: /fee|cost|salary|price|invest|budget|income/i.test(`${a.title} ${main}`) ? 'chart' : 'coin',
+    motif: /fee|cost|salary|price|invest|budget|income/i.test(a.title) ? 'chart' : 'coin',
   };
+}
+
+/** List items (with their section), quick-answer sentences and headings of an article, in order */
+export function articleParts(html: string, quickAnswer: string) {
+  const li: { text: string; section: number }[] = [];
+  html.split(/(?=<h2[\s>])/i).forEach((sec, section) => {
+    for (const m of sec.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) li.push({ text: clean(m[1]), section });
+  });
+  const qa = clean(quickAnswer).split(/(?<=[.!。！؟])\s*/).map((x) => x.trim()).filter(Boolean);
+  const h2 = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => clean(m[1]));
+  return { li, qa, h2 };
+}
+
+/** The same key points taken from a translated article (same list item / sentence / heading) */
+export function pointsFromTranslation(spec: GuideSpec, html: string, quickAnswer: string, locale: string): GuidePoint[] | null {
+  // a saved post keeps its quick answer inside the content (<div class="quick-answer">…<p>text</p></div>)
+  const qaHtml = html.match(/<div class="quick-answer">[\s\S]*?<p>(?!<strong>)([\s\S]*?)<\/p>/i)?.[1] || '';
+  const parts = articleParts(html.replace(/<div class="quick-answer">[\s\S]*?<\/div>/i, ''), quickAnswer || qaHtml);
+  const max = locale === 'zh' ? 30 : 62;
+  const out: GuidePoint[] = [];
+  for (const p of spec.points) {
+    if (!p.src) return null;
+    const raw = p.src.t === 'li' ? parts.li[p.src.n]?.text : p.src.t === 'qa' ? parts.qa[p.src.n] : parts.h2[p.src.n];
+    if (!raw) return null;
+    out.push({ ...p, text: shortPoint(raw, max) });
+  }
+  return out;
+}
+
+/** The first sentence or clause when it fits; never a sentence cut in the middle */
+export function shortClause(s: string, max = 64): string {
+  const t = clean(s);
+  const sentence = t.split(/(?<=[.!?。！؟])\s+/)[0].replace(/[.。]$/, '');
+  if (sentence.length <= max) return sentence;
+  const clause = sentence.split(/(?<=[,;:،，])\s*|\s+[—–]\s+/)[0].replace(/[,;:،，]$/, '');
+  return clause.length >= 16 && clause.length <= max ? clause : '';
 }
 
 /** "Main title: the angle" → main + rest (the angle becomes the subtitle) */
 export function splitColon(title: string): { main: string; rest: string } {
   const t = clean(title);
   const m = t.match(/^(.{12,}?)\s*[:：|–—]\s+(.{6,})$/);
-  return m ? { main: m[1].trim(), rest: m[2].trim() } : { main: t, rest: '' };
+  if (m) return { main: m[1].trim(), rest: m[2].trim() };
+  // "What does X offer? Real benefits and costs" → the question is the title, the rest the subtitle
+  const q = t.match(/^(.{12,}?[?？؟])\s+(.{6,})$/);
+  return q ? { main: q[1].trim(), rest: q[2].trim() } : { main: t, rest: '' };
 }
 
 /** The title as a dark part and a gold italic accent (the last words), like the reference covers */
