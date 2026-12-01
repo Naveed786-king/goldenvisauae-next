@@ -58,6 +58,9 @@ export async function tick(opts: { manual?: boolean; jobId?: string } = {}): Pro
   if (cfg.quality.maxAiCallsPerDay > 0 && (await aiCallsToday()) >= cfg.quality.maxAiCallsPerDay) return { did: 'budget' };
   if (!isFakeAi() && !(await providerKey(cfg, cfg.writer))) return { did: 'no_key' };
 
+  // pictures of posts that are already live are made on their own track, so writing and publishing never
+  // wait for the picture AI
+  if (!opts.jobId) void pictureTick(cfg).catch(() => null);
   const release = await acquireLock('autopublisher:lock', 20 * 60_000);
   if (!release) return { did: 'locked' };
   const started = Date.now();
@@ -72,7 +75,7 @@ export async function tick(opts: { manual?: boolean; jobId?: string } = {}): Pro
         await runStage(cur, cfg);
         if (Date.now() - started > TICK_LIMIT_MS) break;
         const fresh = await prisma.autoJob.findUnique({ where: { id: cur.id } });
-        if (!fresh || !(ACTIVE_STAGES as readonly string[]).includes(fresh.stage) || fresh.tries > 0) break;
+        if (!fresh || !(ACTIVE_STAGES as readonly string[]).includes(fresh.stage) || fresh.stage === 'pictures' || fresh.tries > 0) break;
         const fd = parse(fresh.data);
         if (fd.retryAt && new Date(fd.retryAt) > new Date()) break;
         if (fresh.stage === 'publish' && fresh.publishAt && fresh.publishAt > new Date()) break;
@@ -100,6 +103,23 @@ export async function tick(opts: { manual?: boolean; jobId?: string } = {}): Pro
   }
 }
 
+/** One "pictures" job (photo banner / inside pictures for a live post), on its own lock */
+async function pictureTick(cfg: AutoConfig) {
+  const release = await acquireLock('autopublisher:pictures', 30 * 60_000);
+  if (!release) return;
+  try {
+    const now = new Date();
+    const jobs = await prisma.autoJob.findMany({ where: { stage: 'pictures' }, orderBy: { updatedAt: 'asc' }, take: 10 });
+    const job = jobs.find((j) => {
+      const d = parse(j.data);
+      return !(d.retryAt && new Date(d.retryAt) > now);
+    });
+    if (job) await runStage(job, cfg);
+  } finally {
+    await release();
+  }
+}
+
 async function nextJob(jobId?: string) {
   if (jobId) {
     const j = await prisma.autoJob.findUnique({ where: { id: jobId } });
@@ -108,7 +128,8 @@ async function nextJob(jobId?: string) {
     return j && [...ACTIVE_STAGES].includes(j.stage as any) ? j : null;
   }
   const now = new Date();
-  const jobs = await prisma.autoJob.findMany({ where: { stage: { in: [...ACTIVE_STAGES] } }, orderBy: { updatedAt: 'asc' }, take: 30 });
+  // "pictures" jobs run on their own track (pictureTick)
+  const jobs = await prisma.autoJob.findMany({ where: { stage: { in: ACTIVE_STAGES.filter((st) => st !== 'pictures') } }, orderBy: { updatedAt: 'asc' }, take: 30 });
   return (
     jobs.find((j) => {
       const d = parse(j.data);
@@ -159,7 +180,8 @@ async function runStage(job: { id: string; stage: string; tries: number; data: s
 
 /** Creates at most one new job when a mission is due. Returns the job id. */
 async function scheduleMissions(cfg: AutoConfig): Promise<string | null> {
-  const inFlight = await prisma.autoJob.count({ where: { stage: { in: [...ACTIVE_STAGES] } } });
+  // posts that are live and only waiting for pictures do not hold back new articles
+  const inFlight = await prisma.autoJob.count({ where: { stage: { in: ACTIVE_STAGES.filter((st) => st !== 'pictures') } } });
   if (inFlight >= MAX_IN_FLIGHT) return null;
   const missions = await prisma.autoMission.findMany({ where: { active: true }, orderBy: { lastRunAt: 'asc' } });
   const now = Date.now();
@@ -553,8 +575,19 @@ const images: Stage = async (job, d, cfg) => {
     d.picPlan = plan;
     d.figures = d.figures || [];
     d.picIndex = 0;
-    // new articles go live as soon as the cover is ready; the inside pictures (minutes each) are added after
+    // new articles never wait for the picture AI: "guide" covers are ready at once; "pro" articles go live
+    // with the guide card as a temporary cover and the photo banner (minutes) is painted afterwards on its
+    // own track, together with the inside pictures
     if ((cfg.images.coverStyle === 'guide' || pro) && job.kind === 'new') {
+      if (pro && plan.some((p: any) => p.kind === 'cover') && d.guideSpec) {
+        const made = await makeGuideCover(d.guideSpec, slugify(a.focusKeyword || d.focusKeyword || a.title, 40), a.title, cfg);
+        d.cover = made.url;
+        d.ogImage = made.ogUrl;
+        d.latePlan = plan;
+        d.picPlan = [];
+        d.lateInline = true;
+        return 'publish';
+      }
       d.latePlan = plan.filter((p: any) => p.kind !== 'cover');
       d.picPlan = plan.filter((p: any) => p.kind === 'cover');
       d.lateInline = d.latePlan.length > 0;
@@ -593,6 +626,7 @@ const images: Stage = async (job, d, cfg) => {
       if (spec.kind === 'cover') coverFailed = reason;
     }
   });
+  if (coverFailed && pro && d.guideSpec && d.cover) coverFailed = ''; // the post keeps its guide card cover
   if (coverFailed && pro && d.guideSpec) {
     // no photo from the picture AI now: the guide card becomes the cover so the post is not held back
     const made = await makeGuideCover(d.guideSpec, slugify(a.focusKeyword || d.focusKeyword || a.title, 40), a.title, cfg);
@@ -671,6 +705,7 @@ const pictures: Stage = async (job, d, cfg) => {
     d.latePlan = null;
   }
   const before = (d.figures || []).length;
+  const coverBefore = d.cover;
   try {
     await images(job, d, cfg);
   } catch (e) {
@@ -679,9 +714,9 @@ const pictures: Stage = async (job, d, cfg) => {
     await autoLog('info', `Inside pictures skipped (post stays live without them): ${e instanceof Error ? e.message.slice(0, 160) : e}`, job.id);
     return d.nativeTodo?.length ? 'native' : 'done';
   }
-  if (d.postId && (d.figures || []).length > before) {
+  if (d.postId && ((d.figures || []).length > before || d.cover !== coverBefore)) {
     const post = await savePost(d, d.publishedMode === 'publish' ? 'published' : 'draft', job.id);
-    await autoLog('info', `Added ${(d.figures || []).length - before} inside picture(s) to /blog/${post.slug}`, job.id);
+    await autoLog('info', `${d.cover !== coverBefore ? 'Photo banner cover' : ''}${d.cover !== coverBefore && (d.figures || []).length > before ? ' and ' : ''}${(d.figures || []).length > before ? `${(d.figures || []).length - before} inside picture(s)` : ''} added to /blog/${post.slug}`, job.id);
   }
   return d.nativeTodo?.length ? 'native' : 'done';
 };
