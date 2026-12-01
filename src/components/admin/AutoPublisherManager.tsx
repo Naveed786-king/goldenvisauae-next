@@ -403,8 +403,25 @@ function TestPicture() {
       setBusy(false);
     }
   }
+  const [conv, setConv] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' });
+  async function convertOld() {
+    if (!(await confirmDialog('Give the 10 newest older posts a Guide card cover (in every language)? Their old cover stays in Media.'))) return;
+    setConv({ busy: true, msg: '' });
+    try {
+      const r = await api<any>('/api/admin/autopublisher', 'POST', { action: 'guideCovers', limit: 10 });
+      setConv({ busy: false, msg: `Done: ${r.done.length} post(s). ${r.left} older post(s) still have the old cover.` });
+    } catch (e: any) {
+      setConv({ busy: false, msg: e.message });
+    }
+  }
   return (
     <div className="rounded-xl bg-gray-50 p-4 md:col-span-2">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <Btn size="sm" variant="outline" onClick={convertOld} loading={conv.busy}>
+          Guide card covers for older posts (10 at a time)
+        </Btn>
+        <span className="text-xs text-gray-500">{conv.msg || 'Draws a Guide card from each post’s own text (about a second each), in every website language.'}</span>
+      </div>
       <div className="mb-3 grid gap-3 md:grid-cols-2">
         <div>
           <label className="admin-label">Article title</label>

@@ -1,10 +1,16 @@
-import { ok, fail } from '@/lib/api';
+import { ok, fail, refreshSite } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 import { getAutoConfig, publicConfig, saveAutoConfig, PROVIDERS, ProviderId } from '@/lib/autopublisher/config';
 import { getStatus } from '@/lib/autopublisher/status';
 import { testProvider } from '@/lib/autopublisher/ai';
 import { autoLog } from '@/lib/autopublisher/log';
 import { producePicture } from '@/lib/autopublisher/images';
+import { prisma } from '@/lib/db';
+import { guideSpecFrom } from '@/lib/autopublisher/guide-cover';
+import { makeGuideCover, saveGuideSpec } from '@/lib/autopublisher/guide-store';
+import { isGuideCover } from '@/lib/cover-url';
+import { slugify } from '@/lib/autopublisher/text';
+
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -64,6 +70,29 @@ export async function POST(req: Request) {
       return r.ok ? ok({ ...r, ms: Date.now() - t }) : fail(`Picture failed the checks: ${(r as { reason: string }).reason}`);
     } catch (e: any) {
       return fail(e?.message || 'Picture test failed');
+    }
+  }
+
+  if (action === 'guideCovers') {
+    // older posts get a Guide card cover too (drawn from their own text, in every language). Their old
+    // cover file stays in Media. One post (slug) or the next `limit` posts without a guide card.
+    try {
+      const cfg = await getAutoConfig();
+      const where: any = body.slug ? { slug: String(body.slug) } : { status: 'published' };
+      const posts = (await prisma.post.findMany({ where, orderBy: { publishedAt: 'desc' }, take: 400 })).filter((p) => body.slug || !isGuideCover(p.cover)).slice(0, Math.min(50, Number(body.limit) || 10));
+      const done: string[] = [];
+      for (const p of posts) {
+        const spec = guideSpecFrom({ title: p.title, category: p.category, excerpt: p.excerpt || '', contentHtml: p.content });
+        const made = await makeGuideCover(spec, slugify(p.slug, 40), `${p.title} — ${spec.points.map((x) => x.text).slice(0, 2).join(', ')}`.slice(0, 250), cfg);
+        await saveGuideSpec(p.id, spec);
+        await prisma.post.update({ where: { id: p.id }, data: { cover: made.url } });
+        done.push(p.slug);
+      }
+      refreshSite();
+      await autoLog('info', `Guide card covers made for ${done.length} post(s) by ${s.email}`);
+      return ok({ done, left: body.slug ? 0 : (await prisma.post.count({ where: { status: 'published' } })) - (await prisma.post.count({ where: { status: 'published', cover: { contains: 'guide-cover' } } })) });
+    } catch (e: any) {
+      return fail(e?.message || 'Guide covers failed');
     }
   }
 

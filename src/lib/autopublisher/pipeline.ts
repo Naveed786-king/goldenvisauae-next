@@ -509,6 +509,11 @@ const check: Stage = async (job, d, cfg) => {
 /** Pictures: cover + N inline, one picture per tick (each with up to 3 attempts and full quality control) */
 const images: Stage = async (job, d, cfg) => {
   const a = d.article;
+  // a job that was still waiting for a painted cover when the guide card was switched on starts its
+  // pictures again: the guide card is ready at once and the post can go live
+  if (cfg.images.coverStyle === 'guide' && job.kind === 'new' && d.picPlan && !d.cover && !d.customImage && d.picPlan.some((p: any) => p.kind === 'cover')) {
+    for (const k of ['picPlan', 'picIndex', 'figures', 'pictureFailures', 'pictures', 'coverRounds']) delete d[k];
+  }
   if (!d.picPlan) {
     const plan: any[] = [];
     const ai = Array.isArray(a.imagePlan) ? a.imagePlan : [];
