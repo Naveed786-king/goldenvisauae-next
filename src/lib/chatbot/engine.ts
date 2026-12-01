@@ -129,7 +129,7 @@ const GENERAL: { re: RegExp; a: string }[] = [
 ];
 function instantGeneral(text: string, lang: string): string | null {
   const t = text.trim();
-  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好)\b/i.test(t)) return GREET[lang] || GREET.English;
+  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好)(?![a-z])/i.test(t)) return GREET[lang] || GREET.English;
   if (lang === 'English') for (const g of GENERAL) if (g.re.test(t)) return g.a;
   return null;
 }
