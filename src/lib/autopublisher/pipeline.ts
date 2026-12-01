@@ -671,7 +671,14 @@ const pictures: Stage = async (job, d, cfg) => {
     d.latePlan = null;
   }
   const before = (d.figures || []).length;
-  await images(job, d, cfg);
+  try {
+    await images(job, d, cfg);
+  } catch (e) {
+    // the post is already live: when the picture AI is busy it simply stays without inside pictures,
+    // instead of retrying (which kept the picture server busy and slowed the next covers)
+    await autoLog('info', `Inside pictures skipped (post stays live without them): ${e instanceof Error ? e.message.slice(0, 160) : e}`, job.id);
+    return d.nativeTodo?.length ? 'native' : 'done';
+  }
   if (d.postId && (d.figures || []).length > before) {
     const post = await savePost(d, d.publishedMode === 'publish' ? 'published' : 'draft', job.id);
     await autoLog('info', `Added ${(d.figures || []).length - before} inside picture(s) to /blog/${post.slug}`, job.id);
