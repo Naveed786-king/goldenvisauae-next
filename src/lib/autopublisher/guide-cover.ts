@@ -1,0 +1,376 @@
+// "Guide card" covers (layout after the admin's reference, dubaigoldenvisa.ai/blog): cream and gold, the title
+// with a gold italic accent, a white card with 5 numbered key points (each with its own icon) and a dark trust
+// bar. Drawn entirely by the website (no AI picture), so a cover takes about a second, every word is exact,
+// and the same cover can be drawn in every website language (Arabic mirrored right-to-left).
+import path from 'path';
+import crypto from 'crypto';
+import sharp, { type OverlayOptions } from 'sharp';
+import { COVER_ICONS, iconSvg, type CoverBrand } from './cover-design';
+import { guaranteeFound, stripHtml } from './text';
+
+export type GuidePoint = { text: string; icon: string };
+export type GuideSpec = {
+  v: 1;
+  kicker: string; // category pill, e.g. "Golden Visa"
+  title: string; // the article title (split into a dark part and a gold italic accent when drawn)
+  subtitle: string;
+  listTitle: string; // heading of the white card, e.g. "At a glance"
+  points: GuidePoint[]; // 3-5
+  trust: GuidePoint[]; // 3 items in the dark bar
+  readMore: string; // "Read more at"
+  motif: 'chart' | 'coin';
+};
+
+// ---------------------------------------------------------------- words (no AI: instant and never times out)
+
+const ICON_RULES: [RegExp, string][] = [
+  [/salary|income|earn|wage|راتب|зарплат|maaş|salaire|gehalt|sueldo|salariu|वेतन|工资/i, 'money'],
+  [/propert|villa|apartment|real estate|house|home|title deed|off-plan|عقار|недвиж|mülk|immobil|propied|imobil|संपत्ति|房产/i, 'home'],
+  [/invest|capital|fund|deposit|استثمار|инвест|yatırım|投资/i, 'investment'],
+  [/famil|spouse|wife|husband|child|parent|dependent|sponsor.*(family|child)|عائل|семь|aile|famil|परिवार|家庭/i, 'family'],
+  [/student|graduat|universit|school|grade|gpa|academ|طالب|студент|öğrenci|étudiant|छात्र|学生/i, 'graduation'],
+  [/doctor|medical|health|nurse|clinic|hospital|طبيب|врач|doktor|médecin|arzt|डॉक्टर|医生/i, 'medical'],
+  [/fee|cost|price|aed|dirham|budget|رسوم|стоимост|ücret|frais|kosten|शुल्क|费用/i, 'calculator'],
+  [/document|passport|certificate|paper|proof|attest|statement|وثيق|докум|belge|document|दस्तावेज़|文件/i, 'document'],
+  [/year|month|day|valid|renew|deadline|within|duration|سنوات|лет|yıl|ans|jahre|वर्ष|年/i, 'calendar'],
+  [/apply|application|submit|step|process|portal|طلب|заявк|başvuru|demande|antrag|आवेदन|申请/i, 'checklist'],
+  [/government|ministry|icp|gdrfa|authority|official|federal|حكوم|правитель|hükümet|gouvernement|सरकार|政府/i, 'government'],
+  [/business|company|entrepreneur|licen[cs]e|trade|startup|أعمال|бизнес|şirket|entreprise|व्यवसाय|企业/i, 'briefcase'],
+  [/travel|abroad|outside the uae|entry|airport|flight|سفر|путеш|seyahat|voyage|यात्रा|旅行/i, 'plane'],
+  [/law|legal|rule|regulation|court|قانون|закон|kanun|loi|gesetz|कानून|法律/i, 'legal'],
+  [/insurance|protect|secure|safe|تأمين|страхов|sigorta|assurance|बीमा|保险/i, 'shield'],
+  [/talent|artist|athlete|creative|scientist|influencer|موهب|талант|yetenek|प्रतिभा|人才/i, 'talent'],
+  [/retire|pension|تقاعد|пенси|emekli|retraite|सेवानिवृत्त|退休/i, 'retire'],
+  [/approv|eligib|qualif|criteria|requirement|accept|أهلي|требован|şart|critère|पात्रता|资格/i, 'verified'],
+  [/time|wait|processing|fast|quick|hours|weeks|وقت|срок|süre|délai|समय|时间/i, 'clock'],
+  [/support|help|consult|advice|whatsapp|دعم|поддерж|destek|सहायता|支持/i, 'support'],
+  [/visa|residen|id card|emirates id|إقامة|виз|vize|visa|वीज़ा|签证/i, 'id-card'],
+];
+const FALLBACK_ICONS = ['check', 'document', 'calendar', 'shield', 'checklist'];
+
+/** One fitting icon for a key point (by its words), never the same icon twice in a row if avoidable */
+export function iconFor(text: string, used: string[] = []): string {
+  const hits = ICON_RULES.filter(([re]) => re.test(text)).map(([, n]) => n);
+  return hits.find((n) => !used.includes(n)) || hits[0] || FALLBACK_ICONS.find((n) => !used.includes(n)) || 'check';
+}
+
+const clean = (s: string) => stripHtml(String(s || '')).replace(/\s+/g, ' ').replace(/^[\s\-–—•*·\d.)]+/, '').trim();
+
+/** A key point short enough for the card: the first clause when it is long enough, else cut at a word */
+export function shortPoint(s: string, max = 58): string {
+  let t = clean(s).replace(/[.;:]+$/, '');
+  if (t.length <= max) return t;
+  const clause = t.split(/(?<=[,;:])\s+|\s+[—–-]\s+|\.\s+/)[0].replace(/[,;:]$/, '');
+  if (clause.length >= 16 && clause.length <= max) return clause;
+  t = t.slice(0, max + 1);
+  return t.slice(0, t.lastIndexOf(' ')).replace(/[,;:]$/, '').trim() || t.slice(0, max);
+}
+
+const safe = (s: string) => !guaranteeFound(s).length && !/\b(guarantee|100%|instant approval|cheapest|best price)\b/i.test(s);
+
+/** The cover's words, taken from the finished article itself (its lists, quick answer and headings) */
+export function guideSpecFrom(a: { title: string; category?: string; excerpt?: string; quickAnswer?: string; contentHtml?: string; focusKeyword?: string }): GuideSpec {
+  const html = String(a.contentHtml || '');
+  const sections = html.split(/(?=<h2[\s>])/i);
+  const cand: string[] = [];
+  // list items are short facts; at most 2 from each section so the card covers the whole article
+  for (const sec of sections) {
+    let n = 0;
+    for (const m of sec.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const t = clean(m[1]);
+      if (t.length >= 12 && !/\?$/.test(t) && n < 2) {
+        cand.push(t);
+        n++;
+      }
+    }
+  }
+  for (const s of clean(a.quickAnswer || '').split(/(?<=[.!])\s+/)) if (s.length >= 20) cand.push(s);
+  for (const m of html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)) {
+    const t = clean(m[1]);
+    if (t && !/\?$/.test(t) && !/^(faq|frequently|conclusion|final|summary|how we can help)/i.test(t)) cand.push(t);
+  }
+  const points: GuidePoint[] = [];
+  const seen = new Set<string>();
+  for (const c of cand) {
+    const text = shortPoint(c);
+    const key = text.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
+    if (text.length < 10 || seen.has(key) || !safe(text)) continue;
+    seen.add(key);
+    points.push({ text, icon: iconFor(text, points.map((p) => p.icon)) });
+    if (points.length === 5) break;
+  }
+  const { main, rest } = splitColon(a.title);
+  const sub = rest || shortPoint(a.excerpt || '', 60);
+  return {
+    v: 1,
+    kicker: shortPoint(a.category || 'Golden Visa', 28),
+    title: clean(a.title),
+    subtitle: safe(sub) ? sub : '',
+    listTitle: 'At a glance',
+    points,
+    trust: [
+      { text: 'Step-by-step guidance', icon: 'checklist' },
+      { text: 'Clear fees', icon: 'calculator' },
+      { text: 'WhatsApp support', icon: 'support' },
+    ],
+    readMore: 'Read more at',
+    motif: /fee|cost|salary|price|invest|budget|income/i.test(`${a.title} ${main}`) ? 'chart' : 'coin',
+  };
+}
+
+/** "Main title: the angle" → main + rest (the angle becomes the subtitle) */
+export function splitColon(title: string): { main: string; rest: string } {
+  const t = clean(title);
+  const m = t.match(/^(.{12,}?)\s*[:：|–—]\s+(.{6,})$/);
+  return m ? { main: m[1].trim(), rest: m[2].trim() } : { main: t, rest: '' };
+}
+
+/** The title as a dark part and a gold italic accent (the last words), like the reference covers */
+export function splitAccent(main: string, locale: string): { dark: string; accent: string } {
+  const t = main.trim();
+  if (locale === 'zh') {
+    if (t.length < 8) return { dark: t, accent: '' };
+    // cut after a natural break (年 的 者 与 和 、) close to the middle, never inside a word like 房产
+    const target = t.length * 0.5;
+    let cut = Math.round(t.length * 0.55);
+    let best = Infinity;
+    for (let i = 3; i < t.length - 2; i++) if (/[年的者与和、：:]/.test(t[i - 1]) && Math.abs(i - target) < best) (best = Math.abs(i - target)), (cut = i);
+    const v = t.indexOf('黄金签证');
+    if (v > 2 && Math.abs(v - target) < best) cut = v;
+    return { dark: t.slice(0, cut), accent: t.slice(cut) };
+  }
+  const words = t.split(/\s+/);
+  if (words.length < 4) return { dark: t, accent: '' };
+  // accent = the last ~40% of the characters, at least 2 words, never a lone short word at the start
+  let k = words.length - 2;
+  while (k > 2 && words.slice(k).join(' ').length < t.length * 0.38) k--;
+  return { dark: words.slice(0, k).join(' '), accent: words.slice(k).join(' ') };
+}
+
+/** Text items to translate, in a fixed order (so the translations map back) */
+export function guideTexts(spec: GuideSpec, main: string, sub: string): string[] {
+  return [spec.kicker, main, sub, spec.listTitle, spec.readMore, ...spec.points.map((p) => p.text), ...spec.trust.map((p) => p.text)];
+}
+export function applyTexts(spec: GuideSpec, t: string[]): { spec: GuideSpec; main: string; sub: string } {
+  const n = spec.points.length;
+  return {
+    main: t[1],
+    sub: t[2],
+    spec: {
+      ...spec,
+      kicker: t[0],
+      listTitle: t[3],
+      readMore: t[4],
+      points: spec.points.map((p, i) => ({ ...p, text: t[5 + i] || p.text })),
+      trust: spec.trust.map((p, i) => ({ ...p, text: t[5 + n + i] || p.text })),
+    },
+  };
+}
+
+export const guideHash = (...parts: unknown[]) => crypto.createHash('sha1').update(JSON.stringify(parts)).digest('hex').slice(0, 10);
+
+// ---------------------------------------------------------------- drawing
+
+const FONT_DIR = path.join(process.cwd(), 'assets', 'fonts');
+type Font = { file: string; name: string };
+const f = (file: string, name: string): Font => ({ file: path.join(FONT_DIR, file), name });
+type Fonts = { head: Font; accent: Font; text: Font; label: Font };
+
+/** Fonts that can write this language (the site's own Inter/Cormorant for Latin and Cyrillic) */
+function fontsFor(locale: string): Fonts {
+  if (locale === 'ar') return { head: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), accent: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), text: f('GV-Arabic-Medium.ttf', 'GVArabicText,'), label: f('GV-Arabic-SemiBold.ttf', 'GVArabic,') };
+  if (locale === 'hi') return { head: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), accent: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), text: f('GV-Hindi-Medium.ttf', 'GVHindiText,'), label: f('GV-Hindi-SemiBold.ttf', 'GVHindi,') };
+  if (locale === 'zh') return { head: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), accent: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), text: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), label: f('GV-Chinese-SemiBold.ttf', 'GVChinese,') };
+  return { head: f('Inter-SemiBold.ttf', 'GVSans,'), accent: f('GV-Serif-Italic.ttf', 'GVSerifItalic, Italic'), text: f('Inter-Medium.ttf', 'GVSansText,'), label: f('Inter-SemiBold.ttf', 'GVSans,') };
+}
+
+const esc = (s: string) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+type Txt = { buf: Buffer; width: number; height: number };
+
+/** Text as a transparent PNG; shrinks until it fits maxWidth (and maxHeight when wrapping) */
+async function text(t: string, font: Font, size: number, color: string, maxWidth: number, o: { align?: 'left' | 'right' | 'centre'; wrap?: boolean; maxHeight?: number; spacing?: number; minSize?: number; lineSpacing?: number } = {}): Promise<Txt> {
+  let s = size;
+  const min = o.minSize ?? Math.round(size * 0.55);
+  for (;;) {
+    const sp = o.spacing ? ` letter_spacing="${Math.round(o.spacing * s * 1024)}"` : '';
+    const buf = await sharp({
+      text: {
+        text: `<span foreground="${color}"${sp}>${esc(t)}</span>`,
+        font: `${font.name} ${s}`,
+        fontfile: font.file,
+        rgba: true,
+        dpi: 72,
+        align: o.align || 'left',
+        spacing: o.lineSpacing ? Math.round(s * o.lineSpacing) : undefined,
+        ...(o.wrap ? { width: Math.round(maxWidth), wrap: 'word-char' as const } : {}),
+      },
+    })
+      .png()
+      .toBuffer();
+    const m = await sharp(buf).metadata();
+    const w = m.width || 0;
+    const h = m.height || 0;
+    if ((w <= maxWidth && (!o.maxHeight || h <= o.maxHeight)) || s <= min) {
+      if (w > maxWidth) return { buf: await sharp(buf).resize({ width: Math.round(maxWidth) }).png().toBuffer(), width: Math.round(maxWidth), height: Math.round(h * (maxWidth / w)) };
+      return { buf, width: w, height: h };
+    }
+    s = Math.max(min, Math.round(s * 0.92));
+  }
+}
+
+/** Places an svg icon at x,y */
+const icon = (name: string, x: number, y: number, size: number, color: string, stroke = 1.8) => iconSvg(name in COVER_ICONS ? name : 'check', size, color, stroke).replace('<svg ', `<svg x="${x}" y="${y}" `);
+
+/**
+ * Draws a guide card cover. `main` is the (translated) title without the part after a colon; `sub` the
+ * subtitle. 1600×900; everything mirrors for right-to-left languages.
+ */
+export async function renderGuideCover(spec: GuideSpec, main: string, sub: string, brand: CoverBrand & { name?: string }, locale = 'en'): Promise<Buffer> {
+  const W = 1600;
+  const H = 900;
+  const rtl = locale === 'ar';
+  const F = fontsFor(locale);
+  const upper = (s: string) => (locale === 'en' || /^(ru|tr|fr|de|es|ro)$/.test(locale) ? s.toLocaleUpperCase(locale) : s);
+  const { gold, ink } = brand.colors;
+  const goldDeep = '#B8892F';
+  const X = (x: number, w = 0) => (rtl ? W - x - w : x);
+  const align = rtl ? 'right' : 'left';
+  const layers: OverlayOptions[] = [];
+  const put = (t: Txt, x: number, boxW: number, y: number) => layers.push({ input: t.buf, left: Math.round(rtl ? X(x, boxW) + (boxW - t.width) : x), top: Math.round(y) });
+
+  // ---- card (left in LTR): heading + up to 5 numbered points
+  const CX = 110;
+  const CY = 150;
+  const CW = 660;
+  const CH = 540;
+  const pts = spec.points.slice(0, 5);
+  const rowsTop = CY + 92;
+  const rowH = pts.length ? Math.min(92, Math.floor((CY + CH - 26 - rowsTop) / pts.length)) : 0;
+  let svg = '';
+  // background, motif, card, tiles, bar
+  svg += `<defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FCF8EF"/><stop offset="0.55" stop-color="#F7EEDB"/><stop offset="1" stop-color="#EFDFBC"/></linearGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9C977"/><stop offset="1" stop-color="${goldDeep}"/></linearGradient>
+    <linearGradient id="gb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D9B260"/><stop offset="0.5" stop-color="#F0D58C"/><stop offset="1" stop-color="#C9A04A"/></linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="22"/></filter>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#bg)"/>`;
+  if (spec.motif === 'chart') {
+    // faint bar chart behind the card
+    const bx = X(CX + 70, 560);
+    for (let i = 0; i < 7; i++) {
+      const h = [120, 180, 150, 240, 200, 290, 260][i];
+      svg += `<rect x="${bx + i * 80}" y="${CY + CH + 40 - h}" width="46" height="${h}" fill="none" stroke="${gold}" stroke-opacity="0.22" stroke-width="2"/>`;
+    }
+    svg += `<polyline points="${[0, 1, 2, 3, 4, 5, 6].map((i) => `${bx + i * 80 + 23},${CY + CH + 40 - [150, 210, 170, 260, 230, 320, 300][i]}`).join(' ')}" fill="none" stroke="${gold}" stroke-opacity="0.35" stroke-width="3"/>`;
+  } else {
+    // faint coin rings
+    const cx = X(CX + 80);
+    svg += `<circle cx="${cx}" cy="${CY + CH - 40}" r="330" fill="none" stroke="${gold}" stroke-opacity="0.13" stroke-width="26"/><circle cx="${cx}" cy="${CY + CH - 40}" r="270" fill="none" stroke="${gold}" stroke-opacity="0.10" stroke-width="3"/>`;
+  }
+  svg += `<rect x="${X(CX, CW) + 6}" y="${CY + 22}" width="${CW}" height="${CH}" rx="30" fill="#6b4e16" fill-opacity="0.18" filter="url(#sh)"/>
+  <rect x="${X(CX, CW)}" y="${CY}" width="${CW}" height="${CH}" rx="30" fill="#FFFFFF"/>`;
+  svg += icon('check', X(CX + 44, 28), CY + 40, 28, goldDeep, 2);
+  pts.forEach((_, i) => {
+    const y = rowsTop + i * rowH;
+    const tile = 56;
+    const ty = y + (rowH - tile) / 2 - 6;
+    svg += `<rect x="${X(CX + 86, tile)}" y="${ty}" width="${tile}" height="${tile}" rx="14" fill="url(#g)"/>`;
+    svg += icon(pts[i].icon, X(CX + 86, tile) + 13, ty + 13, 30, '#FFFFFF', 2);
+    if (i < pts.length - 1) svg += `<line x1="${X(CX + 86)}" y1="${y + rowH - 6}" x2="${X(CX + CW - 40)}" y2="${y + rowH - 6}" stroke="#EADFC8" stroke-width="2"/>`;
+  });
+  // right block: brand row, pill outline, divider
+  const RX = 870;
+  const RW = 630;
+  svg += `<circle cx="${X(RX + 34)}" cy="146" r="34" fill="url(#g)"/>`;
+  // bottom bar + gold "read more" block
+  const BY = 760;
+  svg += `<rect x="0" y="${BY}" width="${W}" height="${H - BY}" fill="${ink}"/>
+  <polygon points="${rtl ? `0,${BY} ${W - 1110},${BY} ${W - 1060},${H} 0,${H}` : `1110,${BY} ${W},${BY} ${W},${H} 1060,${H}`}" fill="url(#gb)"/>
+  <line x1="0" y1="${BY}" x2="${W}" y2="${BY}" stroke="${gold}" stroke-opacity="0.6" stroke-width="2"/>`;
+  spec.trust.slice(0, 3).forEach((t, i) => {
+    const x = 110 + i * 320;
+    svg += `<circle cx="${X(x + 28)}" cy="${BY + 70}" r="28" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="2"/>`;
+    svg += icon(t.icon, X(x + 28) - 15, BY + 55, 30, '#E9D3A0', 1.8);
+  });
+
+  // ---- text layers
+  const lt = await text(upper(spec.listTitle), F.label, 22, goldDeep, CW - 150, { align, spacing: locale === 'en' ? 0.12 : 0.02 });
+  put(lt, CX + 84, CW - 150, CY + 42);
+  for (const [i, p] of pts.entries()) {
+    const y = rowsTop + i * rowH;
+    const num = await text(String(i + 1), F.label, 24, '#8B8070', 40, { align });
+    put(num, CX + 44, 30, y + (rowH - num.height) / 2 - 6);
+    const t = await text(p.text, F.text, 27, '#1D1A16', CW - 210, { align, wrap: true, maxHeight: rowH - 14, minSize: 18 });
+    put(t, CX + 164, CW - 210, y + (rowH - t.height) / 2 - 6);
+  }
+  // brand name next to the round mark
+  const bn = await text(upper(brand.name || brand.ribbon || ''), F.label, 26, goldDeep, RW - 90, { align, spacing: 0.14 });
+  put(bn, RX + 86, RW - 90, 146 - bn.height / 2);
+  if (brand.emblem) {
+    const em = await sharp(brand.emblem).resize(68, 68, { fit: 'cover' }).png().toBuffer();
+    layers.push({ input: await sharp(em).composite([{ input: Buffer.from(`<svg width="68" height="68"><circle cx="34" cy="34" r="34"/></svg>`), blend: 'dest-in' }]).png().toBuffer(), left: X(RX, 68), top: 112 });
+  }
+  // kicker pill
+  let y = 214;
+  const kp = await text(upper(spec.kicker), F.label, 19, goldDeep, RW - 60, { align, spacing: 0.12 });
+  const pillW = kp.width + 44;
+  const pillH = kp.height + 18;
+  const pill = Buffer.from(`<svg width="${pillW}" height="${pillH}"><rect x="1.5" y="1.5" width="${pillW - 3}" height="${pillH - 3}" rx="${pillH / 2}" fill="#FFF8E8" stroke="${gold}" stroke-width="2"/></svg>`);
+  layers.push({ input: pill, left: Math.round(rtl ? X(RX, pillW) : RX), top: y });
+  layers.push({ input: kp.buf, left: Math.round((rtl ? X(RX, pillW) : RX) + 22), top: y + 9 });
+  y += pillH + 26;
+  // title: dark part + gold italic accent. One line each when it fits; the sizes shrink until the
+  // subtitle still fits above the bar
+  const { dark, accent } = splitAccent(main, locale);
+  const latin = locale === 'en' || /^(ru|tr|fr|de|es|ro)$/.test(locale);
+  const line = async (t: string, font: Font, size: number, color: string, maxH: number) => {
+    const one = await text(t, font, size, color, RW, { align, minSize: Math.round(size * 0.78) });
+    return one.width < RW ? one : text(t, font, size, color, RW, { align, wrap: true, maxHeight: maxH, minSize: 36, lineSpacing: -0.08 });
+  };
+  const top = y;
+  let parts: { td: Txt; ta: Txt | null; ts: Txt | null } | null = null;
+  for (const k of [1, 0.88, 0.78, 0.68]) {
+    const big = Math.round((locale === 'zh' ? 66 : 74) * k);
+    const td = await line(dark || main, F.head, big, ink, accent ? 180 : 270);
+    const ta = accent ? await line(accent, F.accent, latin ? big + 8 : big, goldDeep, 170) : null;
+    const ts = sub ? await text(sub, F.text, Math.round(30 * Math.max(k, 0.85)), '#5E554A', RW, { align, wrap: true, maxHeight: 84, minSize: 20 }) : null;
+    parts = { td, ta, ts };
+    if (top + td.height + 4 + (ta?.height || 0) + 60 + (ts?.height || 0) <= BY - 34) break;
+  }
+  const { td, ta, ts } = parts!;
+  put(td, RX, RW, y);
+  y += td.height + 4;
+  if (ta) {
+    put(ta, RX, RW, y);
+    y += ta.height;
+  }
+  y += 26;
+  // gold divider with a diamond
+  const dv = Buffer.from(`<svg width="200" height="16"><line x1="0" y1="8" x2="200" y2="8" stroke="${gold}" stroke-width="2"/><rect x="${rtl ? 150 : 44}" y="2" width="12" height="12" transform="rotate(45 ${rtl ? 156 : 50} 8)" fill="${gold}"/></svg>`);
+  layers.push({ input: dv, left: X(RX, 200), top: Math.round(y) });
+  y += 34;
+  if (ts && y + ts.height <= BY - 20) put(ts, RX, RW, y);
+  // bottom bar texts
+  for (const [i, t] of spec.trust.slice(0, 3).entries()) {
+    const x = 110 + i * 320 + 70;
+    const tt = await text(upper(t.text), F.label, 19, '#FFFFFF', 220, { align, wrap: true, maxHeight: 60, spacing: locale === 'en' ? 0.08 : 0, minSize: 14 });
+    put(tt, x, 220, BY + 70 - tt.height / 2);
+  }
+  const blockX = rtl ? 0 : 1110;
+  const blockW = W - 1110;
+  const rm = await text(upper(spec.readMore), F.label, 19, '#3A2A0A', blockW - 120, { align: 'centre', spacing: 0.14 });
+  layers.push({ input: rm.buf, left: Math.round(blockX + (blockW - rm.width) / 2 + (rtl ? -20 : 20)), top: BY + 36 });
+  const dom = await text(brand.ribbon || '', f('Inter-SemiBold.ttf', 'GVSans,'), 44, ink, blockW - 100, { align: 'centre' });
+  layers.push({ input: dom.buf, left: Math.round(blockX + (blockW - dom.width) / 2 + (rtl ? -20 : 20)), top: BY + 36 + rm.height + 10 });
+
+  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${svg}</svg>`))
+    .composite(layers)
+    .webp({ quality: 88 })
+    .toBuffer();
+}
+
+/** Open Graph size (1200×630) from a 1600×900 cover, nothing cut off */
+export async function guideOg(cover: Buffer): Promise<Buffer> {
+  return sharp(cover).resize(1200, 630, { fit: 'contain', background: '#F7EEDB' }).webp({ quality: 85 }).toBuffer();
+}

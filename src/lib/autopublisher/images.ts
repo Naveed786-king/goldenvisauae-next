@@ -398,7 +398,8 @@ async function rememberDesign(look: string) {
  * the inside pictures never look alike. The pictures themselves are then made at the same time.
  */
 export async function planDesigns(specs: PictureSpec[], ctx: { topic: string; articleText?: string; summary?: string; headings?: string[] }, cfg: AutoConfig): Promise<PictureSpec[]> {
-  if (cfg.images.coverStyle !== 'design' || isFakeAi()) return specs;
+  // King Maker paints photos only (no designs), so no design briefs: they only cost time
+  if (cfg.images.coverStyle !== 'design' || cfg.images.provider === 'kingmaker' || isFakeAi()) return specs;
   const facts = (await companyFacts(cfg).catch(() => ({ text: '' }))).text;
   const recent = await recentPictures().catch(() => ({ types: [] as string[], alts: [] as string[] }));
   const past = await recentDesigns();
@@ -463,7 +464,10 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   // behind the gold card: the skyline with the UAE flag first, then calm backdrops fitted to the title
   const types = visaCard ? ['flag-skyline', ...rotated.filter((t) => t !== 'flag-skyline')].slice(0, 3) : rotated;
   // scenes written for THIS article by the AI photo editor (so the picture fits the title)
-  const concept = await pictureConcept(spec, ctx, ref && refImg ? ref.caption : '', cfg, banner, types, recent.alts, visaCard, !!ref?.matched).catch((e) => {
+  // with King Maker the scene ideas come from the house scenes: its text AI is busy writing articles and
+  // this step only timed out there (a minute lost on every picture)
+  const skipIdea = cfg.images.provider === 'kingmaker';
+  const concept = await (skipIdea ? Promise.resolve({ scenes: [] as string[], alts: [] as string[], alt: '' }) : pictureConcept(spec, ctx, ref && refImg ? ref.caption : '', cfg, banner, types, recent.alts, visaCard, !!ref?.matched)).catch((e) => {
     if (e instanceof AiError && (e.kind === 'quota' || e.kind === 'config')) throw e;
     void autoLog('warn', `Picture idea step failed, using house scenes: ${e instanceof Error ? e.message : e}`, ctx.jobId);
     return { scenes: [] as string[], alts: [] as string[], alt: '' };

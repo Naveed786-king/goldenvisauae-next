@@ -15,6 +15,9 @@ import { clusterFor, freshRelevant, googleNews, researchMission } from './resear
 import { checkArticle, checkTopic, fingerprintPost, rebuildFingerprints } from './similarity';
 import { companyFacts, linkTargets, briefPrompt, writePrompt, editPrompt, fixPrompt, nativePrompt, HUMAN_VOICE } from './prompts';
 import { aiTells, insertFigures, bannedFound, cleanArticleHtml, escapeHtml, guaranteeFound, jaccard, normalize, seoScore, shingles, slugify, stripHtml, terms, topicTerms, unsupportedNumbers, words } from './text';
+import { guideSpecFrom } from './guide-cover';
+import { makeGuideCover, saveGuideSpec } from './guide-store';
+import { isGuideCover } from '@/lib/cover-url';
 import { figureHtml, fingerprintExistingImages, planDesigns, producePicture, recentPictures } from './images';
 import { pickSceneTypes } from './scene-types';
 import { spreadPositions } from './pure';
@@ -23,8 +26,8 @@ import { describeReferences } from './references';
 import { hashItems, source } from '@/lib/i18n/content';
 import { safeArticleHtml } from '@/lib/sanitize';
 
-export const ACTIVE_STAGES = ['research', 'brief', 'write', 'edit', 'check', 'images', 'publish', 'native'] as const;
-export const STAGE_ORDER = ['research', 'brief', 'write', 'edit', 'check', 'images', 'publish', 'native', 'done'];
+export const ACTIVE_STAGES = ['research', 'brief', 'write', 'edit', 'check', 'images', 'publish', 'pictures', 'native'] as const;
+export const STAGE_ORDER = ['research', 'brief', 'write', 'edit', 'check', 'images', 'publish', 'pictures', 'native', 'done'];
 const MAX_TRIES = 4;
 const MAX_IN_FLIGHT = 4;
 const TICK_LIMIT_MS = 4 * 60_000; // no new stage starts after this; the lock lasts 20 minutes
@@ -511,8 +514,17 @@ const images: Stage = async (job, d, cfg) => {
     const ai = Array.isArray(a.imagePlan) ? a.imagePlan : [];
     const h2s = [...String(a.contentHtml || '').matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => stripHtml(m[1]));
     const keepCover = !!d.customImage || (job.kind === 'refresh' && d.backup?.cover);
+    const guide = cfg.images.coverStyle === 'guide';
     if (keepCover) d.cover = d.customImage || d.backup.cover;
-    else {
+    else if (guide) {
+      // "Guide card" cover: drawn by the site from the article's own key points in about a second (no AI)
+      d.guideSpec = guideSpecFrom({ ...a, focusKeyword: a.focusKeyword || d.focusKeyword });
+      const alt = `${a.title} — ${d.guideSpec.points.map((p: { text: string }) => p.text).slice(0, 2).join(', ')}`.slice(0, 250);
+      const made = await makeGuideCover(d.guideSpec, slugify(a.focusKeyword || d.focusKeyword || a.title, 40), alt, cfg);
+      d.cover = made.url;
+      d.ogImage = made.ogUrl;
+      await autoLog('info', `Guide card cover ready: ${made.url}`, job.id);
+    } else {
       const c = ai.find((p: any) => /cover/i.test(p?.placement || p?.purpose || '')) || ai[0] || {};
       plan.push({ kind: 'cover', purpose: c.purpose || `cover picture for "${a.title}"`, hint: c.prompt, alt: c.alt || `${a.focusKeyword || d.focusKeyword} — ${a.title}` });
     }
@@ -533,6 +545,11 @@ const images: Stage = async (job, d, cfg) => {
     d.picPlan = plan;
     d.figures = d.figures || [];
     d.picIndex = 0;
+    // new articles with a guide card go live right away; the inside pictures (minutes each) are added after
+    if (cfg.images.coverStyle === 'guide' && job.kind === 'new' && plan.length && !plan.some((p: any) => p.kind === 'cover')) {
+      d.lateInline = true;
+      return 'publish';
+    }
   }
   if (d.picIndex >= d.picPlan.length) return 'publish';
 
@@ -621,7 +638,20 @@ const publish: Stage = async (job, d, cfg) => {
   // native rewrites for the mission's chosen languages
   const native: string[] = m ? parseList(m.nativeLanguages) : [];
   d.nativeTodo = native.filter((l) => l !== 'en');
+  if (d.lateInline) return 'pictures';
   return d.nativeTodo.length ? 'native' : 'done';
+};
+
+/** Inside pictures for a post that is already live (guide card covers): made now, then the post is updated */
+const pictures: Stage = async (job, d, cfg) => {
+  d.lateInline = false;
+  const before = (d.figures || []).length;
+  await images(job, d, cfg);
+  if (d.postId && (d.figures || []).length > before) {
+    const post = await savePost(d, d.publishedMode === 'publish' ? 'published' : 'draft', job.id);
+    await autoLog('info', `Added ${(d.figures || []).length - before} inside picture(s) to /blog/${post.slug}`, job.id);
+  }
+  return d.nativeTodo?.length ? 'native' : 'done';
 };
 
 function parseList(s?: string | null): string[] {
@@ -689,7 +719,7 @@ export async function saveNativeTranslation(postId: string, locale: string, obj:
   });
 }
 
-const STAGES = { research, brief, write, edit, check, images, publish, native } as const;
+const STAGES = { research, brief, write, edit, check, images, publish, pictures, native } as const;
 
 /** Applies a finished refresh/replace to the live post. Old version stays in the job as a backup. */
 export async function applyUpdate(d: JobData, kind: string) {
@@ -780,6 +810,7 @@ export async function savePost(d: JobData, status: 'published' | 'draft', jobId?
   const post = existing
     ? await prisma.post.update({ where: { id: existing.id }, data: fields })
     : await prisma.post.create({ data: { ...fields, slug, author: 'Golden Visa UAE', publishedAt } });
+  if (d.guideSpec && isGuideCover(post.cover)) await saveGuideSpec(post.id, d.guideSpec).catch((e) => autoLog('warn', `Guide card words not saved: ${e instanceof Error ? e.message : e}`, jobId));
   const cfg = await getAutoConfig();
   await fingerprintPost(post, a.focusKeyword || d.focusKeyword, cfg).catch((e) => autoLog('warn', `Fingerprint failed for /blog/${post.slug}: ${e instanceof Error ? e.message : e}`, jobId));
   if (status === 'published') await afterPublish(post.id, post.slug);

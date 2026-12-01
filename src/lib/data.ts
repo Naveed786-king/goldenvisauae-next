@@ -4,6 +4,7 @@ import type { Block, Field } from '@/components/blocks/types';
 import { BLOCK_MAP } from '@/components/blocks/schema';
 import { getLocale, getTranslation, getTranslationsFor } from './i18n/server';
 import { DEFAULT_LOCALE } from './i18n/config';
+import { withLocalCovers } from './cover-url';
 
 async function loc(locale?: string) {
   return locale || (await getLocale());
@@ -48,7 +49,8 @@ export async function getPost(slug: string, locale?: string) {
     const l = await loc(locale);
     if (l === DEFAULT_LOCALE) return post;
     const t = await getTranslation<any>('post', post.id, l);
-    return t ? mergeList([post], new Map([[post.id, t]]))[0] : post;
+    // guide card covers are drawn in the visitor's language
+    return withLocalCovers([t ? mergeList([post], new Map([[post.id, t]]))[0] : post], l)[0];
   } catch {
     return null;
   }
@@ -64,7 +66,7 @@ export async function getPosts(opts: { take?: number; skip?: number; category?: 
     ]);
     const l = await loc(opts.locale);
     const map = await getTranslationsFor('post', items.map((i) => i.id), l);
-    return { items: mergeList(items, map), total };
+    return { items: withLocalCovers(mergeList(items, map), l), total };
   } catch {
     return { items: [], total: 0 };
   }
@@ -74,9 +76,10 @@ export async function getPosts(opts: { take?: number; skip?: number; category?: 
 export async function getPostIndex(locale?: string) {
   try {
     const items = await prisma.post.findMany({ where: { status: 'published' }, orderBy: { publishedAt: 'desc' } });
-    const map = await getTranslationsFor('post', items.map((i) => i.id), await loc(locale));
+    const lang = await loc(locale);
+    const map = await getTranslationsFor('post', items.map((i) => i.id), lang);
     const words = (h: string) => Math.max(1, Math.round((h || '').replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length / 220));
-    return mergeList(items, map).map((p: any) => {
+    return withLocalCovers(mergeList(items, map), lang).map((p: any) => {
       const src = items.find((i) => i.id === p.id)!;
       return {
         id: p.id, slug: p.slug, title: p.title, excerpt: p.excerpt, category: p.category, cat: src.category || 'Other',

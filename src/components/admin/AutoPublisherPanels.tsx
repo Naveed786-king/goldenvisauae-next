@@ -17,7 +17,7 @@ const LOCALES = [
   ['ro', 'Romanian'],
   ['hi', 'Hindi'],
 ];
-const STAGE_LABEL: Record<string, string> = { queued: 'Queued', research: 'Research', brief: 'Brief', write: 'Writing', edit: 'Editing', check: 'Checks', images: 'Pictures', publish: 'Publishing', native: 'Native languages', done: 'Done', held: 'Held', failed: 'Failed' };
+const STAGE_LABEL: Record<string, string> = { queued: 'Queued', research: 'Research', brief: 'Brief', write: 'Writing', edit: 'Editing', check: 'Checks', images: 'Pictures', publish: 'Publishing', pictures: 'Live · adding pictures', native: 'Native languages', done: 'Done', held: 'Held', failed: 'Failed' };
 
 function when(d?: string | null) {
   return d ? new Date(d).toLocaleString() : '';
@@ -109,7 +109,7 @@ export function LiveJobs({ enabled }: { enabled: boolean }) {
                 <p className="mt-1 text-right text-[0.68rem] text-gray-400">{STAGE_LABEL[j.stage]}</p>
               </div>
               <div className="flex gap-1">
-                {['research', 'brief', 'write', 'edit', 'check', 'images', 'publish', 'native'].includes(j.stage) && (
+                {['research', 'brief', 'write', 'edit', 'check', 'images', 'publish', 'pictures', 'native'].includes(j.stage) && (
                   <Btn size="sm" variant="ghost" title="Run this job's next step now" onClick={() => run('step', { jobId: j.id })} loading={busy === 'step' + j.id}>
                     <Play className="h-3.5 w-3.5" />
                   </Btn>
