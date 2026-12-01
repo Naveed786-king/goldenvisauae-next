@@ -44,8 +44,9 @@ async function saveFile(buf: Buffer, name: string, alt: string) {
 export async function makeGuideCover(spec: GuideSpec, base: string, alt: string, cfg: AutoConfig): Promise<{ url: string; ogUrl: string }> {
   const { main, rest } = splitColon(spec.title);
   const cover = await renderGuideCover(spec, main, rest || spec.subtitle, await brandFor(cfg), 'en');
-  const url = await saveFile(cover, `${base}-guide-cover`, alt);
-  const ogUrl = await saveFile(await guideOg(cover), `${base}-guide-cover-og`, alt);
+  // the "guide-cover" marker goes first: long file names are shortened when saved
+  const url = await saveFile(cover, `guide-cover-${base.slice(0, 32)}`, alt);
+  const ogUrl = await saveFile(await guideOg(cover), `guide-cover-og-${base.slice(0, 29)}`, alt);
   return { url, ogUrl };
 }
 
