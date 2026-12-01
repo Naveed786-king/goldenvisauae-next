@@ -99,6 +99,35 @@ function instantFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string):
   return best ? best.a.slice(0, 700) : null;
 }
 
+/** The closest FAQ answer (looser than instantFaq) — used when the AI server is busy, so the visitor never waits */
+function bestFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): string | null {
+  const GENERIC = new Set(['golden', 'visa', 'uae', 'dubai', 'emirat', 'get', 'need', 'want', 'can', 'how', 'what', 'do', 'does', 'my', 'me', 'for', 'about', 'tell', 'please', 'the', 'is', 'a', 'i']);
+  const q = [...new Set(terms(question))].filter((w) => !GENERIC.has(w));
+  if (!q.length) return null;
+  let best: { a: string; s: number } | null = null;
+  for (const f of k.lean.faqs) {
+    let s = 0;
+    for (const w of q) { if (f.qt.has(w)) s += 2; else if (f.t.has(w)) s += 1; }
+    if (s >= 2 && (!best || s > best.s)) best = { a: f.a, s };
+  }
+  return best ? best.a.slice(0, 700) : null;
+}
+
+const BUSY_REPLY: Record<string, string> = {
+  English: 'Good question! Our consultant can give you the exact answer for your case right now — tap WhatsApp below and we will reply in minutes.',
+  Arabic: 'سؤال ممتاز! يمكن لمستشارنا أن يعطيك الإجابة الدقيقة لحالتك الآن — اضغط على واتساب بالأسفل وسنرد خلال دقائق.',
+  Hindi: 'अच्छा सवाल! हमारे सलाहकार आपके केस के लिए सही जवाब अभी दे सकते हैं — नीचे WhatsApp पर टैप करें, हम कुछ ही मिनटों में जवाब देंगे।',
+  Urdu: 'اچھا سوال! ہمارے کنسلٹنٹ آپ کے کیس کا درست جواب ابھی دے سکتے ہیں — نیچے WhatsApp پر ٹیپ کریں، ہم چند منٹ میں جواب دیں گے۔',
+  Russian: 'Хороший вопрос! Наш консультант сразу даст точный ответ по вашему случаю — нажмите WhatsApp ниже, мы ответим за несколько минут.',
+  Chinese: '好问题！我们的顾问可以马上为您的情况提供准确答复——请点击下方的 WhatsApp，我们会在几分钟内回复。',
+  Persian: 'سؤال خوبی است! مشاور ما همین حالا پاسخ دقیق پرونده شما را می‌دهد — روی واتس‌اپ پایین بزنید، ظرف چند دقیقه پاسخ می‌دهیم.',
+};
+
+/** Resolve with the model's answer, or null when it takes longer than ms */
+function withinMs<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+}
+
 /** The language the visitor actually wrote in (the website language is only a fallback) */
 export function visitorLanguage(text: string, locale: string): string {
   const t = String(text || '');
@@ -201,7 +230,21 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
 
   let out: any;
   try {
-    out = isFakeAi() || process.env.CHATBOT_FAKE_AI === '1' ? fakeReply(text) : await askModel(cfg, systemPrompt(cfg, input.locale), prompt, /^[\x00-\x7F\s]*$/.test(text) ? 350 : 750);
+    if (isFakeAi() || process.env.CHATBOT_FAKE_AI === '1') out = fakeReply(text);
+    else {
+      const ask = askModel(cfg, systemPrompt(cfg, input.locale), prompt, /^[\x00-\x7F\s]*$/.test(text) ? 250 : 600);
+      ask.catch(() => null);
+      // Own AI server is shared with article writing: never keep a visitor waiting more than ~10 s
+      out = lean ? await withinMs(ask, Number(process.env.CHATBOT_MAX_WAIT_MS || 10_000)) : await ask;
+      if (!out) {
+        const faq = lang === 'English' ? bestFaq(k, text) : null;
+        await countReply();
+        return finish(
+          faq ? `${faq}\n\nWant details for your own case? Tap WhatsApp and a consultant will reply right away.` : (BUSY_REPLY[lang] || BUSY_REPLY.English),
+          faq ? null : 'unknown',
+        );
+      }
+    }
     await countReply();
   } catch (e: any) {
     console.error('[chatbot]', e instanceof AiError ? e.message : e);
