@@ -3,12 +3,13 @@ import fs from 'fs/promises';
 import path from 'path';
 import { prisma } from '@/lib/db';
 import { getSetting } from '@/lib/settings';
-import { savePublicFile, UPLOAD_ROOT } from '@/lib/upload';
+import { readStored, savePublicFile, UPLOAD_ROOT } from '@/lib/upload';
 import { getTranslation } from '@/lib/i18n/server';
 import { translateTexts } from '@/lib/i18n/translate';
 import { AutoConfig, getAutoConfig } from './config';
 import { coverBrand } from './cover';
-import { guideHash, guideOg, pointsFromTranslation, renderGuideCover, shortClause, splitColon, type GuideSpec } from './guide-cover';
+import { composeCover } from './cover-design';
+import { bannerText, guideHash, guideOg, pointsFromTranslation, renderGuideCover, shortClause, splitColon, type GuideSpec } from './guide-cover';
 
 const key = (postId: string) => `guidecover:${postId}`;
 
@@ -75,13 +76,14 @@ const CACHE = path.join(UPLOAD_ROOT, 'media', 'covers');
 export async function localizedGuideCover(postId: string, locale: string): Promise<Buffer | null> {
   const spec = await getGuideSpec(postId);
   if (!spec) return null;
-  const tr = await getTranslation<any>('post', postId, locale).catch(() => null);
+  const tr = locale === 'en' ? null : await getTranslation<any>('post', postId, locale).catch(() => null);
   const src = splitColon(spec.title);
   let main = src.main;
   let sub = src.rest || spec.subtitle;
   let points = spec.points;
   let complete = false;
-  if (tr?.title && tr?.content) {
+  if (locale === 'en') complete = true;
+  else if (tr?.title && tr?.content) {
     const own = splitColon(String(tr.title));
     main = own.main;
     sub = own.rest || (spec.subtitle ? shortClause(String(tr.excerpt || ''), locale === 'zh' ? 32 : 64) : '');
@@ -93,7 +95,7 @@ export async function localizedGuideCover(postId: string, locale: string): Promi
   }
   // the fixed labels are built in (instant, always right); the category comes from the post's translation
   const L = LABELS[locale];
-  let kicker = String(tr?.category || '').trim();
+  let kicker = locale === 'en' ? spec.kicker : String(tr?.category || '').trim();
   if (!kicker) {
     kicker = (await translateTexts([spec.kicker], locale).catch(() => [spec.kicker]))[0] || spec.kicker;
     if (kicker === spec.kicker) complete = false;
@@ -113,4 +115,37 @@ export async function localizedGuideCover(postId: string, locale: string): Promi
     await fs.writeFile(file, buf).catch(() => null);
   }
   return buf;
+}
+
+/** Keeps a drawn picture on disk once its words are really in that language (old versions removed) */
+async function cached(dir: string, postId: string, hash: string, complete: boolean, draw: () => Promise<Buffer>): Promise<Buffer> {
+  const file = path.join(CACHE, dir, `${postId}-${hash}.webp`);
+  const hit = await fs.readFile(file).catch(() => null);
+  if (hit) return hit;
+  const buf = await draw();
+  if (complete) {
+    await fs.mkdir(path.dirname(file), { recursive: true }).catch(() => null);
+    for (const old of await fs.readdir(path.dirname(file)).catch(() => [] as string[])) if (old.startsWith(`${postId}-`) && old !== path.basename(file)) await fs.unlink(path.join(path.dirname(file), old)).catch(() => null);
+    await fs.writeFile(file, buf).catch(() => null);
+  }
+  return buf;
+}
+
+/**
+ * The photo banner (featured image) in another language: the same photo, the post's translated title, and the
+ * cards and icon bar from the built-in word list. Null when the post has no banner words saved.
+ */
+export async function localizedBanner(postId: string, locale: string): Promise<Buffer | null> {
+  const spec = await getGuideSpec(postId);
+  if (!spec?.banner?.photo) return null;
+  const tr = await getTranslation<any>('post', postId, locale).catch(() => null);
+  const title = String(tr?.title || spec.title);
+  const sub = splitColon(title).rest ? '' : shortClause(String(tr?.excerpt || ''), locale === 'zh' ? 24 : 48);
+  const words = bannerText(spec.banner, title, sub, locale);
+  const hash = guideHash(words, locale, spec.banner.photo);
+  return cached(path.join('banner', locale), postId, hash, !!tr?.title, async () => {
+    const photo = await readStored(spec.banner!.photo.replace(/^\/uploads\//, ''));
+    if (!photo) throw new Error('banner photo missing');
+    return composeCover(photo, words, await brandFor(), 1600, 900, { locale, visaCard: words.visaCard });
+  });
 }

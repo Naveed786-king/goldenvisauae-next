@@ -4,7 +4,7 @@ import type { Block, Field } from '@/components/blocks/types';
 import { BLOCK_MAP } from '@/components/blocks/schema';
 import { getLocale, getTranslation, getTranslationsFor } from './i18n/server';
 import { DEFAULT_LOCALE } from './i18n/config';
-import { withLocalCovers } from './cover-url';
+import { withGuideFigure, withLocalCovers } from './cover-url';
 
 async function loc(locale?: string) {
   return locale || (await getLocale());
@@ -47,10 +47,11 @@ export async function getPost(slug: string, locale?: string) {
     const post = await prisma.post.findUnique({ where: { slug } });
     if (!post) return null;
     const l = await loc(locale);
-    if (l === DEFAULT_LOCALE) return post;
+    if (l === DEFAULT_LOCALE) return { ...post, content: withGuideFigure(post.content, post, l) };
     const t = await getTranslation<any>('post', post.id, l);
-    // guide card covers are drawn in the visitor's language
-    return withLocalCovers([t ? mergeList([post], new Map([[post.id, t]]))[0] : post], l)[0];
+    // guide card covers are drawn in the visitor's language; pro covers also get the guide card inside
+    const p = withLocalCovers([t ? mergeList([post], new Map([[post.id, t]]))[0] : post], l)[0];
+    return { ...p, content: withGuideFigure(p.content, { id: post.id, cover: post.cover, title: p.title }, l) };
   } catch {
     return null;
   }

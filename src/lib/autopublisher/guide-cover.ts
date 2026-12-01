@@ -20,6 +20,7 @@ export type GuideSpec = {
   trust: GuidePoint[]; // 3 items in the dark bar
   readMore: string; // "Read more at"
   motif: 'chart' | 'coin';
+  banner?: BannerSpec; // set when the featured image is the photo banner (this card then goes inside the article)
 };
 
 // ---------------------------------------------------------------- words (no AI: instant and never times out)
@@ -160,7 +161,7 @@ export function shortClause(s: string, max = 64): string {
 /** "Main title: the angle" → main + rest (the angle becomes the subtitle) */
 export function splitColon(title: string): { main: string; rest: string } {
   const t = clean(title);
-  const m = t.match(/^(.{12,}?)\s*[:：|–—]\s+(.{6,})$/);
+  const m = t.match(/^(.{6,}?)\s*(?:[:|–—]\s+|[：︰]\s*)(.{4,})$/);
   if (m) return { main: m[1].trim(), rest: m[2].trim() };
   // "What does X offer? Real benefits and costs" → the question is the title, the rest the subtitle
   const q = t.match(/^(.{12,}?[?？؟])\s+(.{6,})$/);
@@ -415,4 +416,92 @@ export async function renderGuideCover(spec: GuideSpec, main: string, sub: strin
 /** Open Graph size (1200×630) from a 1600×900 cover, nothing cut off */
 export async function guideOg(cover: Buffer): Promise<Buffer> {
   return sharp(cover).resize(1200, 630, { fit: 'contain', background: '#F7EEDB' }).webp({ quality: 85 }).toBuffer();
+}
+
+// ---------------------------------------------------------------- photo banner words (featured image)
+
+type Vocab = { key: string; icon: string; re: RegExp };
+const CARD_VOCAB: Vocab[] = [
+  { key: 'Eligibility', icon: 'verified', re: /eligib|qualif|who can|criteria|requirement/i },
+  { key: 'Documents', icon: 'document', re: /document|paper|attest|certificate|passport/i },
+  { key: 'Costs', icon: 'calculator', re: /cost|fee|price|aed|budget|pay\b/i },
+  { key: 'Steps', icon: 'checklist', re: /step|apply|process|application|how to/i },
+  { key: 'Timeline', icon: 'calendar', re: /timeline|how long|processing time|days|weeks|renew/i },
+  { key: 'Family', icon: 'family', re: /family|spouse|child|parent|dependent/i },
+  { key: 'Property', icon: 'home', re: /property|real estate|villa|apartment|off-plan/i },
+  { key: 'Salary', icon: 'money', re: /salary|income/i },
+  { key: 'Investment', icon: 'investment', re: /invest|business|company|entrepreneur/i },
+  { key: 'Medical', icon: 'medical', re: /medical|health|insurance|doctor/i },
+  { key: 'Students', icon: 'graduation', re: /student|graduat|universit|school/i },
+  { key: 'Benefits', icon: 'award', re: /benefit|advantage|perk/i },
+];
+const FEATURE_EXTRA: Vocab[] = [
+  { key: 'Attestation', icon: 'fingerprint', re: /attest|document|certificate/i },
+  { key: 'Expert support', icon: 'support', re: /./ },
+];
+
+/** Card and icon-bar words in every website language (a fixed list, so every translation is exact) */
+export const BANNER_WORDS: Record<string, Record<string, string>> = {
+  ar: { Eligibility: 'الأهلية', Documents: 'المستندات', Costs: 'التكاليف', Steps: 'الخطوات', Timeline: 'المدة', Family: 'العائلة', Property: 'العقار', Salary: 'الراتب', Investment: 'الاستثمار', Medical: 'الفحص الطبي', Students: 'الطلاب', Benefits: 'المزايا', 'Golden Visa': 'الإقامة الذهبية', Rules: 'قواعد', Attestation: 'التصديق', 'Expert support': 'دعم الخبراء' },
+  ru: { Eligibility: 'Требования', Documents: 'Документы', Costs: 'Расходы', Steps: 'Шаги', Timeline: 'Сроки', Family: 'Семья', Property: 'Недвижимость', Salary: 'Зарплата', Investment: 'Инвестиции', Medical: 'Медосмотр', Students: 'Студенты', Benefits: 'Преимущества', 'Golden Visa': 'Золотая виза', Rules: 'Правила', Attestation: 'Легализация', 'Expert support': 'Помощь экспертов' },
+  tr: { Eligibility: 'Uygunluk', Documents: 'Belgeler', Costs: 'Maliyetler', Steps: 'Adımlar', Timeline: 'Süre', Family: 'Aile', Property: 'Gayrimenkul', Salary: 'Maaş', Investment: 'Yatırım', Medical: 'Sağlık', Students: 'Öğrenciler', Benefits: 'Avantajlar', 'Golden Visa': 'Altın Vize', Rules: 'Kurallar', Attestation: 'Tasdik', 'Expert support': 'Uzman desteği' },
+  zh: { Eligibility: '申请资格', Documents: '所需文件', Costs: '费用', Steps: '办理步骤', Timeline: '办理时间', Family: '家庭', Property: '房产', Salary: '薪资', Investment: '投资', Medical: '体检', Students: '学生', Benefits: '优势', 'Golden Visa': '黄金签证', Rules: '规则', Attestation: '认证', 'Expert support': '专家支持' },
+  fr: { Eligibility: 'Éligibilité', Documents: 'Documents', Costs: 'Coûts', Steps: 'Étapes', Timeline: 'Délais', Family: 'Famille', Property: 'Immobilier', Salary: 'Salaire', Investment: 'Investissement', Medical: 'Médical', Students: 'Étudiants', Benefits: 'Avantages', 'Golden Visa': 'Golden Visa', Rules: 'Règles', Attestation: 'Légalisation', 'Expert support': 'Aide d’experts' },
+  de: { Eligibility: 'Voraussetzungen', Documents: 'Dokumente', Costs: 'Kosten', Steps: 'Schritte', Timeline: 'Dauer', Family: 'Familie', Property: 'Immobilien', Salary: 'Gehalt', Investment: 'Investition', Medical: 'Medizinisch', Students: 'Studierende', Benefits: 'Vorteile', 'Golden Visa': 'Golden Visa', Rules: 'Regeln', Attestation: 'Beglaubigung', 'Expert support': 'Expertenhilfe' },
+  es: { Eligibility: 'Requisitos', Documents: 'Documentos', Costs: 'Costes', Steps: 'Pasos', Timeline: 'Plazos', Family: 'Familia', Property: 'Inmuebles', Salary: 'Salario', Investment: 'Inversión', Medical: 'Médico', Students: 'Estudiantes', Benefits: 'Ventajas', 'Golden Visa': 'Golden Visa', Rules: 'Normas', Attestation: 'Legalización', 'Expert support': 'Ayuda experta' },
+  ro: { Eligibility: 'Eligibilitate', Documents: 'Documente', Costs: 'Costuri', Steps: 'Pași', Timeline: 'Durată', Family: 'Familie', Property: 'Imobiliare', Salary: 'Salariu', Investment: 'Investiții', Medical: 'Medical', Students: 'Studenți', Benefits: 'Avantaje', 'Golden Visa': 'Viza de Aur', Rules: 'Reguli', Attestation: 'Apostilare', 'Expert support': 'Sprijin expert' },
+  hi: { Eligibility: 'पात्रता', Documents: 'दस्तावेज़', Costs: 'लागत', Steps: 'प्रक्रिया', Timeline: 'समय', Family: 'परिवार', Property: 'संपत्ति', Salary: 'वेतन', Investment: 'निवेश', Medical: 'मेडिकल', Students: 'छात्र', Benefits: 'लाभ', 'Golden Visa': 'गोल्डन वीज़ा', Rules: 'नियम', Attestation: 'सत्यापन', 'Expert support': 'विशेषज्ञ सहायता' },
+};
+
+/** Banner words keyed for translation: cards and bar items keep their English key */
+export type BannerSpec = { photo: string; visaCard?: boolean; cards: { key: string; icon: string }[]; features: { key: string; icon: string; year?: string }[] };
+
+/** The 4 cards and 4 icon-bar items of the photo banner, chosen from the article's headings (no AI) */
+export function bannerSpecFrom(a: { title: string; contentHtml?: string }, photo: string): BannerSpec {
+  const heads = [...String(a.contentHtml || '').matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi)].map((m) => clean(m[1]));
+  const text = `${a.title} ${heads.join(' ')}`;
+  const firstAt = (v: Vocab) => {
+    const i = heads.findIndex((h) => v.re.test(h));
+    return i < 0 ? (v.re.test(a.title) ? -1 : 999) : i;
+  };
+  const cards = CARD_VOCAB.filter((v) => v.re.test(text))
+    .sort((x, y) => firstAt(x) - firstAt(y))
+    .slice(0, 4);
+  for (const d of ['Eligibility', 'Documents', 'Costs', 'Steps']) if (cards.length < 4 && !cards.some((c) => c.key === d)) cards.push(CARD_VOCAB.find((v) => v.key === d)!);
+  const year = a.title.match(/\b(20\d\d)\b/)?.[1] || String(new Date().getFullYear());
+  const features: BannerSpec['features'] = [
+    { key: 'Golden Visa', icon: 'gem' },
+    { key: 'Rules', icon: 'calendar', year },
+  ];
+  for (const v of [...CARD_VOCAB.filter((v) => !cards.includes(v) && v.re.test(text)), ...FEATURE_EXTRA]) if (features.length < 4 && !features.some((f) => f.key === v.key)) features.push({ key: v.key, icon: v.icon });
+  return { photo, cards: cards.map((c) => ({ key: c.key, icon: c.icon })), features };
+}
+
+/** Banner words in a language: title lines from the (translated) title, cards and bar from the fixed list */
+export function bannerText(b: BannerSpec, title: string, subtitle: string, locale: string) {
+  const W = BANNER_WORDS[locale] || {};
+  const tr = (k: string) => W[k] || k;
+  const { main, rest } = splitColon(title);
+  // gold first line ends after "Golden Visa" when the title has it; else the title is split in two
+  let line1 = main;
+  let line2 = '';
+  const gv = main.match(/^(.{0,40}?(golden visa|الإقامة الذهبية|التأشيرة الذهبية|золотая виза|altın vize|黄金签证|गोल्डन वीज़ा|visa dorada|visa en or|goldenes visum|viza de aur))\s*(.+)$/i);
+  if (gv && gv[3].length >= 3) {
+    line1 = gv[1];
+    line2 = gv[3];
+  } else {
+    const s = splitAccent(main, locale);
+    if (s.accent) {
+      line1 = s.dark;
+      line2 = s.accent;
+    }
+  }
+  return {
+    line1,
+    line2,
+    subtitle: rest || subtitle,
+    cards: b.cards.map((c) => ({ label: tr(c.key), icon: c.icon })),
+    features: b.features.map((f) => ({ label: f.key === 'Rules' ? (locale === 'zh' ? `${f.year}年${tr('Rules')}` : /^(ar|tr|hi)$/.test(locale) ? `${tr('Rules')} ${f.year}` : `${f.year} ${tr('Rules')}`) : tr(f.key), icon: f.icon })),
+    visaCard: !!b.visaCard,
+  };
 }

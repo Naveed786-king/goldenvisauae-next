@@ -3,7 +3,7 @@ import { prisma } from '@/lib/db';
 import { LOCALES, localizePath } from '@/lib/i18n/config';
 import { requestBaseUrl, enabledLocales, postLocales } from '@/lib/seo';
 import { postPath } from '@/lib/utils';
-import { localCover } from '@/lib/cover-url';
+import { guideImage, localCover } from '@/lib/cover-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,20 +34,21 @@ async function buildSitemap(base: string): Promise<MetadataRoute.Sitemap> {
     ]);
     const postLangs = await postLocales(posts.map((p) => p.id));
     const out: MetadataRoute.Sitemap = [];
-    const entry = (path: string, locales: string[], lastModified: Date, priority: number, changeFrequency: 'daily' | 'weekly' | 'monthly', image?: string | null | ((l: string) => string | null)) => {
+    const entry = (path: string, locales: string[], lastModified: Date, priority: number, changeFrequency: 'daily' | 'weekly' | 'monthly', image?: string | null | ((l: string) => string | null | (string | null)[])) => {
       const languages: Record<string, string> = {};
       for (const l of LOCALES) if (locales.includes(l.code)) languages[l.htmlLang] = encodeURI(base + localizePath(path, l.code));
       languages['x-default'] = encodeURI(base + path);
       for (const l of locales) {
         // every language version lists its own picture, so Google indexes the cover in each language
-        const img = typeof image === 'function' ? image(l) : image;
+        const got = typeof image === 'function' ? image(l) : image;
+        const imgs = (Array.isArray(got) ? got : [got]).filter(Boolean) as string[];
         out.push({
           url: encodeURI(base + localizePath(path, l)),
           lastModified,
           changeFrequency,
           priority,
           alternates: { languages },
-          ...(img ? { images: [abs(img)] } : {}),
+          ...(imgs.length ? { images: imgs.map(abs) } : {}),
         });
       }
     };
@@ -56,7 +57,7 @@ async function buildSitemap(base: string): Promise<MetadataRoute.Sitemap> {
       const legal = /privacy|terms/.test(p.slug);
       entry(path, langs, p.updatedAt, p.slug === 'home' ? 1 : legal ? 0.3 : 0.8, p.slug === 'home' || p.slug.includes('blog') || p.slug.includes('news') ? 'daily' : legal ? 'monthly' : 'weekly', p.ogImage);
     }
-    for (const p of posts) entry(postPath(p.slug), postLangs.get(p.id) || ['en'], p.updatedAt, 0.7, 'weekly', (l) => localCover(p, l));
+    for (const p of posts) entry(postPath(p.slug), postLangs.get(p.id) || ['en'], p.updatedAt, 0.7, 'weekly', (l) => [localCover(p, l), guideImage(p, l)]);
     if (langs.length) entry('/apply', langs, new Date(), 0.6, 'monthly');
     return out;
   } catch {

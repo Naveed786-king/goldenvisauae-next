@@ -511,7 +511,8 @@ const images: Stage = async (job, d, cfg) => {
   const a = d.article;
   // a job that was still waiting for a painted cover when the guide card was switched on starts its
   // pictures again: the guide card is ready at once and the post can go live
-  if (cfg.images.coverStyle === 'guide' && job.kind === 'new' && d.picPlan && !d.cover && !d.customImage && d.picPlan.some((p: any) => p.kind === 'cover')) {
+  const pro = cfg.images.coverStyle === 'pro';
+  if ((cfg.images.coverStyle === 'guide' || (pro && !d.guideSpec)) && job.kind === 'new' && d.picPlan && !d.cover && !d.customImage && d.picPlan.some((p: any) => p.kind === 'cover')) {
     for (const k of ['picPlan', 'picIndex', 'figures', 'pictureFailures', 'pictures', 'coverRounds']) delete d[k];
   }
   if (!d.picPlan) {
@@ -530,6 +531,8 @@ const images: Stage = async (job, d, cfg) => {
       d.ogImage = made.ogUrl;
       await autoLog('info', `Guide card cover ready: ${made.url}`, job.id);
     } else {
+      // "pro": photo banner as the featured image, the guide card (drawn now, no AI) inside the article
+      if (pro) d.guideSpec = guideSpecFrom({ ...a, focusKeyword: a.focusKeyword || d.focusKeyword });
       const c = ai.find((p: any) => /cover/i.test(p?.placement || p?.purpose || '')) || ai[0] || {};
       plan.push({ kind: 'cover', purpose: c.purpose || `cover picture for "${a.title}"`, hint: c.prompt, alt: c.alt || `${a.focusKeyword || d.focusKeyword} — ${a.title}` });
     }
@@ -550,10 +553,12 @@ const images: Stage = async (job, d, cfg) => {
     d.picPlan = plan;
     d.figures = d.figures || [];
     d.picIndex = 0;
-    // new articles with a guide card go live right away; the inside pictures (minutes each) are added after
-    if (cfg.images.coverStyle === 'guide' && job.kind === 'new' && plan.length && !plan.some((p: any) => p.kind === 'cover')) {
-      d.lateInline = true;
-      return 'publish';
+    // new articles go live as soon as the cover is ready; the inside pictures (minutes each) are added after
+    if ((cfg.images.coverStyle === 'guide' || pro) && job.kind === 'new') {
+      d.latePlan = plan.filter((p: any) => p.kind !== 'cover');
+      d.picPlan = plan.filter((p: any) => p.kind === 'cover');
+      d.lateInline = d.latePlan.length > 0;
+      if (!d.picPlan.length) return 'publish';
     }
   }
   if (d.picIndex >= d.picPlan.length) return 'publish';
@@ -578,6 +583,8 @@ const images: Stage = async (job, d, cfg) => {
       if (spec.kind === 'cover') {
         d.cover = res.url;
         d.ogImage = res.ogUrl;
+        // the plain photo and the banner words, so the banner can be drawn again in every language
+        if (d.guideSpec && res.banner) d.guideSpec.banner = res.banner;
       } else d.figures.push({ afterH2: spec.afterH2, html: figureHtml({ url: res.url, alt: res.alt, width: res.width, height: res.height }) });
       (d.pictures ||= []).push({ kind: spec.kind, url: res.url, sharpness: res.sharpness, realism: res.realism, attempts: res.attempts });
     } else {
@@ -586,6 +593,14 @@ const images: Stage = async (job, d, cfg) => {
       if (spec.kind === 'cover') coverFailed = reason;
     }
   });
+  if (coverFailed && pro && d.guideSpec) {
+    // no photo from the picture AI now: the guide card becomes the cover so the post is not held back
+    const made = await makeGuideCover(d.guideSpec, slugify(a.focusKeyword || d.focusKeyword || a.title, 40), a.title, cfg);
+    d.cover = made.url;
+    d.ogImage = made.ogUrl;
+    await autoLog('info', `No banner photo (${coverFailed.slice(0, 120)}) — the guide card is used as the cover`, job.id);
+    coverFailed = '';
+  }
   if (coverFailed) {
     // one more full round with new scenes before asking a human
     d.coverRounds = Number(d.coverRounds || 0) + 1;
@@ -650,6 +665,11 @@ const publish: Stage = async (job, d, cfg) => {
 /** Inside pictures for a post that is already live (guide card covers): made now, then the post is updated */
 const pictures: Stage = async (job, d, cfg) => {
   d.lateInline = false;
+  if (d.latePlan?.length) {
+    d.picPlan = d.latePlan;
+    d.picIndex = 0;
+    d.latePlan = null;
+  }
   const before = (d.figures || []).length;
   await images(job, d, cfg);
   if (d.postId && (d.figures || []).length > before) {
@@ -815,7 +835,7 @@ export async function savePost(d: JobData, status: 'published' | 'draft', jobId?
   const post = existing
     ? await prisma.post.update({ where: { id: existing.id }, data: fields })
     : await prisma.post.create({ data: { ...fields, slug, author: 'Golden Visa UAE', publishedAt } });
-  if (d.guideSpec && isGuideCover(post.cover)) await saveGuideSpec(post.id, d.guideSpec).catch((e) => autoLog('warn', `Guide card words not saved: ${e instanceof Error ? e.message : e}`, jobId));
+  if (d.guideSpec && (isGuideCover(post.cover) || d.guideSpec.banner)) await saveGuideSpec(post.id, d.guideSpec).catch((e) => autoLog('warn', `Guide card words not saved: ${e instanceof Error ? e.message : e}`, jobId));
   const cfg = await getAutoConfig();
   await fingerprintPost(post, a.focusKeyword || d.focusKeyword, cfg).catch((e) => autoLog('warn', `Fingerprint failed for /blog/${post.slug}: ${e instanceof Error ? e.message : e}`, jobId));
   if (status === 'published') await afterPublish(post.id, post.slug);

@@ -1,5 +1,6 @@
 // AI pictures: prompt builder, generation (OpenAI / Gemini), automatic quality control
 // (sharpness, vision check, duplicate check), WebP output and saving to the Media library.
+import { bannerSpecFrom, bannerText, shortClause, type BannerSpec } from './guide-cover';
 import sharp from 'sharp';
 import { prisma } from '@/lib/db';
 import { savePublicFile } from '@/lib/upload';
@@ -206,7 +207,7 @@ async function saveWebp(buf: Buffer, name: string, alt: string): Promise<{ url: 
 }
 
 export type PictureSpec = { purpose: string; hint?: string; alt: string; kind: 'cover' | 'inline'; placement?: string; idea?: string; types?: string[]; section?: { heading: string; text: string }; brief?: DesignBrief; others?: string[]; safeOnly?: boolean };
-export type PictureResult = { ok: true; url: string; ogUrl?: string; width: number; height: number; alt: string; hash: string; sharpness: number; realism: number; attempts: number; sceneType?: string } | { ok: false; reason: string; attempts: number };
+export type PictureResult = { ok: true; url: string; ogUrl?: string; width: number; height: number; alt: string; hash: string; sharpness: number; realism: number; attempts: number; sceneType?: string; banner?: BannerSpec } | { ok: false; reason: string; attempts: number };
 
 /**
  * The AI photo editor: three concrete, realistic scenes that clearly fit this article (title, section,
@@ -425,7 +426,7 @@ const SERIOUS = /text|letter|number|digit|logo|watermark|brand|finger|hand|face|
  */
 export async function producePicture(spec: PictureSpec, ctx: { topic: string; focusKeyword: string; variant: number; jobId?: string; summary?: string; headings?: string[]; articleText?: string }, cfg: AutoConfig): Promise<PictureResult> {
   // King Maker paints photos (no words), so its covers use the banner design: our site draws the words
-  const style = cfg.images.provider === 'kingmaker' && cfg.images.coverStyle === 'design' ? 'banner' : cfg.images.coverStyle;
+  const style = (cfg.images.provider === 'kingmaker' && cfg.images.coverStyle === 'design') || cfg.images.coverStyle === 'pro' ? 'banner' : cfg.images.coverStyle;
   if (style === 'design' && !isFakeAi()) {
     const designed = await produceDesigned(spec, ctx, cfg);
     if (designed.ok === true) return designed;
@@ -438,12 +439,20 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   // covers in "banner" style: the AI makes the photo, the title/cards/logo are drawn on top in the site's style
   const banner = spec.kind === 'cover' && style === 'banner';
   const brand = banner || cfg.images.showLogo ? await coverBrand(cfg) : null;
-  const words = banner ? await coverText({ title: ctx.topic, summary: ctx.summary, headings: ctx.headings, facts: (await companyFacts(cfg).catch(() => ({ text: '' }))).text }) : null;
+  // with King Maker (or the "pro" style) the banner words come from the article itself: instant, the same
+  // cards in every language, and no AI step that can time out
+  const fastWords = banner && (cfg.images.provider === 'kingmaker' || cfg.images.coverStyle === 'pro');
+  const bspec = fastWords ? bannerSpecFrom({ title: ctx.topic, contentHtml: (ctx.headings || []).map((h) => `<h2>${h}</h2>`).join('') }, '') : null;
+  const words = banner
+    ? bspec
+      ? { ...bannerText(bspec, ctx.topic, shortClause(ctx.summary || '', 48), 'en'), visaCard: false }
+      : await coverText({ title: ctx.topic, summary: ctx.summary, headings: ctx.headings, facts: (await companyFacts(cfg).catch(() => ({ text: '' }))).text })
+    : null;
   // a title about a visa gets the gold UAE GOLDEN VISA card on its cover (drawn by us, so the lettering is exact)
   // only when the cover designer says the visa itself is the subject, and not on every cover in a row
   const lastKinds = (await recentPictures().catch(() => ({ types: [] as string[] }))).types.slice(0, 2);
   const visaCard = !!(banner && cfg.images.visaCard !== 'off' && /\bvisas?\b/i.test(ctx.topic) && words?.visaCard && !(lastKinds.length === 2 && lastKinds.every((t) => t === 'flag-skyline')));
-  const look: Look = { banner: banner && brand && words ? { text: words, brand, visaCard } : undefined, emblem: cfg.images.showLogo ? brand?.emblem || null : null };
+  const look: Look = { banner: banner && brand && words ? { text: words, brand, visaCard, spec: bspec || undefined } : undefined, emblem: cfg.images.showLogo ? brand?.emblem || null : null };
   const symbols = banner && cfg.images.officialSymbols;
   // credit saver: cover = one scene try + the safe try; inside picture = one try
   const maxAttempts = spec.safeOnly ? 1 : cfg.images.saveCredit ? (spec.kind === 'cover' ? 2 : 1) : spec.kind === 'cover' ? 4 : 2;
@@ -535,7 +544,7 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   return { ok: false, reason: reasons.join(' · '), attempts: maxAttempts };
 }
 
-type Look = { banner?: { text: CoverText; brand: CoverBrand; visaCard?: boolean }; emblem: Buffer | null; designed?: boolean; fullLogo?: { logo: Buffer; corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' } };
+type Look = { banner?: { text: CoverText; brand: CoverBrand; visaCard?: boolean; spec?: BannerSpec }; emblem: Buffer | null; designed?: boolean; fullLogo?: { logo: Buffer; corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' } };
 
 /** Small logo mark on photos (when "Show logo on pictures" is on) */
 async function marked(buf: Buffer, look: Look, quality: number): Promise<Buffer> {
@@ -546,6 +555,7 @@ async function marked(buf: Buffer, look: Look, quality: number): Promise<Buffer>
 async function savePicture(spec: PictureSpec, ctx: { topic: string; focusKeyword: string; jobId?: string }, raw: Buffer, hash: string, sharpScore: number, realism: number, attempt: number, look: Look = { emblem: null }): Promise<PictureResult> {
   const base = `${slugify(ctx.focusKeyword || ctx.topic, 40)}-${spec.kind}`;
   let out: { url: string }, ogUrl: string | undefined, width: number, height: number;
+  let bannerOut: BannerSpec | undefined;
   if (spec.kind === 'cover') {
     const [cover, og] = look.designed
       ? await designSizes(raw).then(async (s) => [await marked(s.cover, look, 86), await marked(s.og, look, 84)])
@@ -553,8 +563,10 @@ async function savePicture(spec: PictureSpec, ctx: { topic: string; focusKeyword
       ? await Promise.all([composeCover(raw, look.banner.text, look.banner.brand, 1600, 900, { visaCard: look.banner.visaCard }), composeCover(raw, look.banner.text, look.banner.brand, 1200, 630, { visaCard: look.banner.visaCard })])
       : // photo covers keep the whole picture too (nothing cut off), fitted into the site's cover frame
         await designSizes(raw).then(async (s) => [await marked(s.cover, look, 84), await marked(s.og, look, 82)]);
-    out = await saveWebp(cover, base, spec.alt);
+    out = await saveWebp(cover, look.banner?.spec ? `gvpro-${base}` : base, spec.alt);
     ogUrl = (await saveWebp(og, `${base}-og`, spec.alt)).url;
+    // the plain photo is kept so the banner can be drawn again in every language
+    if (look.banner?.spec) bannerOut = { ...look.banner.spec, photo: (await saveWebp(await sharp(raw).resize(1600, 900, { fit: 'cover', position: 'attention' }).webp({ quality: 88 }).toBuffer(), `${base}-photo`, spec.alt)).url, visaCard: look.banner.visaCard };
     const cm = look.banner ? null : await sharp(cover).metadata();
     width = cm?.width || 1600;
     height = cm?.height || 900;
@@ -569,7 +581,7 @@ async function savePicture(spec: PictureSpec, ctx: { topic: string; focusKeyword
     .upsert({ where: { kind_refId: { kind: 'image', refId: out.url } }, update: { sig: JSON.stringify({ h: hash }) }, create: { kind: 'image', refId: out.url, sig: JSON.stringify({ h: hash }), title: spec.alt.slice(0, 200) } })
     .catch(() => null);
   await autoLog('info', `Picture ready (${spec.kind}, attempt ${attempt}, sharpness ${sharpScore}, realism ${realism}): ${out.url}`, ctx.jobId);
-  return { ok: true, url: out.url, ogUrl, width, height, alt: spec.alt, hash, sharpness: sharpScore, realism, attempts: attempt };
+  return { ok: true, url: out.url, ogUrl, width, height, alt: spec.alt, hash, sharpness: sharpScore, realism, attempts: attempt, banner: bannerOut };
 }
 
 /** Registers the dHash of pictures already on the site (blog covers in Media), so new ones never repeat them */

@@ -128,6 +128,16 @@ const FONT = {
   sansMedium: { file: path.join(FONT_DIR, 'Inter-Medium.ttf'), name: 'GVSansText,' },
 };
 
+type FontSet = typeof FONT;
+/** Fonts that can write this language (Latin and Cyrillic use the site's own Cormorant and Inter) */
+function fontsFor(locale?: string): FontSet {
+  const f = (file: string, name: string) => ({ file: path.join(FONT_DIR, file), name });
+  if (locale === 'ar') return { display: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), sans: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), sansMedium: f('GV-Arabic-Medium.ttf', 'GVArabicText,') };
+  if (locale === 'hi') return { display: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), sans: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), sansMedium: f('GV-Hindi-Medium.ttf', 'GVHindiText,') };
+  if (locale === 'zh') return { display: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), sans: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), sansMedium: f('GV-Chinese-SemiBold.ttf', 'GVChinese,') };
+  return FONT;
+}
+
 const esc = (s: string) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Mixes a hex colour with black (amount < 0) or white (amount > 0) */
@@ -183,7 +193,14 @@ const rr = (x: number, y: number, w: number, h: number, r: number) => `M${x + r}
  * Composes a banner like the reference covers. Width/height in pixels (cover 1600×900, Open Graph 1200×630).
  * The photo fills the right side and fades into the light text area.
  */
-export async function composeCover(photo: Buffer, text: CoverText, brand: CoverBrand, W = 1600, H = 900, opts: { visaCard?: boolean } = {}): Promise<Buffer> {
+/**
+ * The photo banner cover. opts.locale draws the words with fonts for that language; Arabic ('ar') mirrors
+ * the whole layout (photo on the left, words on the right, ribbon on the left).
+ */
+export async function composeCover(photo: Buffer, text: CoverText, brand: CoverBrand, W = 1600, H = 900, opts: { visaCard?: boolean; locale?: string } = {}): Promise<Buffer> {
+  const FONT = fontsFor(opts.locale);
+  const latin = !opts.locale || /^(en|ru|tr|fr|de|es|ro)$/.test(opts.locale);
+  const flop = new Set<OverlayOptions>(); // shape layers that are mirrored themselves (not only moved) for Arabic
   const k = W / 1600;
   const px = (n: number) => Math.round(n * k);
   const { gold, ink, sand } = brand.colors;
@@ -203,6 +220,8 @@ export async function composeCover(photo: Buffer, text: CoverText, brand: CoverB
     { input: photoImg, left: W - photoW, top: 0 },
     { input: fade, left: W - photoW, top: 0 },
   ];
+  flop.add(layers[0]);
+  flop.add(layers[1]);
 
   // logo (top left)
   let y = px(44);
@@ -291,6 +310,7 @@ export async function composeCover(photo: Buffer, text: CoverText, brand: CoverB
     left: 0,
     top: bodyH,
   });
+  flop.add(layers[layers.length - 1]);
   const feats = text.features.slice(0, 4);
   if (feats.length) {
     const areaW = W - ribbonW - pad;
@@ -300,7 +320,7 @@ export async function composeCover(photo: Buffer, text: CoverText, brand: CoverB
       const iconSize = Math.round(barH * 0.38);
       const ic = await iconImage(feats[i].icon, iconSize, gold, 1.6);
       layers.push({ input: ic, left: x, top: bodyH + Math.round((barH - iconSize) / 2) });
-      const lab = await textImage(feats[i].label.toUpperCase(), FONT.sansMedium, px(22), '#FFFFFF', slot - iconSize - px(46), { minSize: px(14), wrap: true, spacing: 0.04 });
+      const lab = await textImage(latin ? feats[i].label.toUpperCase() : feats[i].label, FONT.sansMedium, px(22), '#FFFFFF', slot - iconSize - px(46), { minSize: px(14), wrap: true, spacing: 0.04 });
       layers.push({ input: lab.buf, left: x + iconSize + px(16), top: bodyH + Math.round((barH - lab.height) / 2) });
       if (i > 0) layers.push({ input: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="2" height="${Math.round(barH * 0.5)}"><rect width="2" height="100%" fill="${gold}" opacity=".45"/></svg>`), left: x - px(20), top: bodyH + Math.round(barH * 0.25) });
     }
@@ -317,6 +337,16 @@ export async function composeCover(photo: Buffer, text: CoverText, brand: CoverB
     layers.push({ input: rb.buf, left: rx, top: bodyH + Math.round((barH - rb.height) / 2) });
   }
 
+  if (opts.locale === 'ar') {
+    // right-to-left: every layer moves to the mirrored place; photo, fade and bar shapes are mirrored too
+    for (const l of layers) {
+      const input = l.input as Buffer;
+      const m = await sharp(input).metadata();
+      if (flop.has(l)) l.input = await sharp(input).flop().png().toBuffer();
+      l.left = Math.max(0, W - (l.left || 0) - (m.width || 0));
+    }
+    // the ribbon's brand name and emblem keep their order (left to right) inside the mirrored ribbon
+  }
   return sharp({ create: { width: W, height: H, channels: 3, background: sand } }).composite(layers).webp({ quality: 86 }).toBuffer();
 }
 

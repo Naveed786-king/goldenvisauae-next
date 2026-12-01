@@ -39,7 +39,7 @@ export type AutoConfig = {
     onFail: 'hold' | 'skip'; // a picture that fails QC: hold the article, or publish without that inline picture
     minSharpness: number; // Laplacian variance on a 512px grey copy; lower = blurry
     minRealism: number; // 0-10 from the vision check
-    coverStyle: 'banner' | 'photo' | 'design' | 'guide'; // guide = cream/gold card with 5 key points, drawn by the site in every language; // design = the AI designs each picture freely (like ChatGPT), our logo added // banner = designed cover with title, info cards, icons and logo
+    coverStyle: 'banner' | 'photo' | 'design' | 'guide' | 'pro'; // pro = photo banner cover + guide card inside the article, both in every language; // guide = cream/gold card with 5 key points, drawn by the site in every language; // design = the AI designs each picture freely (like ChatGPT), our logo added // banner = designed cover with title, info cards, icons and logo
     showLogo: boolean; // site logo on every picture (banner: top left + ribbon; photos: small corner mark)
     ribbonText: string; // text in the banner's gold ribbon; empty = the site address
     officialSymbols: boolean;
@@ -134,7 +134,7 @@ export async function saveAutoConfig(incoming: Partial<AutoConfig>): Promise<Aut
   next.images.inline = clamp(Math.round(Number(next.images.inline) || 0), 0, 6);
   next.images.minSharpness = clamp(Number(next.images.minSharpness) || 0, 0, 5000);
   next.images.minRealism = clamp(Number(next.images.minRealism) || 0, 0, 10);
-  next.images.coverStyle = ['photo', 'design', 'guide'].includes(next.images.coverStyle) ? next.images.coverStyle : 'banner';
+  next.images.coverStyle = ['photo', 'design', 'guide', 'pro'].includes(next.images.coverStyle) ? next.images.coverStyle : 'banner';
   // our logo is on every picture, always
   next.images.showLogo = true;
   next.images.ribbonText = String(next.images.ribbonText || '').trim().slice(0, 40);
