@@ -84,11 +84,12 @@ export function guideSpecFrom(a: { title: string; category?: string; excerpt?: s
       cand.push({ text: t, src: { t: 'li', n } });
     }
   });
-  src.qa.forEach((q, n) => q.length >= 20 && cand.push({ text: q, src: { t: 'qa', n } }));
+  // then headings that state something (not questions like "What is …"), the quick answer last
   src.h2.forEach((h, n) => {
     const t = clean(h);
-    if (t && !/\?$/.test(t) && !/^(faq|frequently|conclusion|final|summary|how we can help)/i.test(t)) cand.push({ text: t, src: { t: 'h2', n } });
+    if (t && !/\?$/.test(t) && !/^(what|who|how|why|when|where|which|is|are|can|do|does|faq|frequently|conclusion|final|summary|how we can help)\b/i.test(t)) cand.push({ text: t, src: { t: 'h2', n } });
   });
+  src.qa.forEach((q, n) => q.length >= 20 && cand.push({ text: q, src: { t: 'qa', n } }));
   const points: GuidePoint[] = [];
   const seen = new Set<string>();
   for (const c of cand) {
@@ -140,7 +141,9 @@ export function pointsFromTranslation(spec: GuideSpec, html: string, quickAnswer
     if (!p.src) return null;
     const raw = p.src.t === 'li' ? parts.li[p.src.n]?.text : p.src.t === 'qa' ? parts.qa[p.src.n] : parts.h2[p.src.n];
     if (!raw) return null;
-    out.push({ ...p, text: shortPoint(raw, max) });
+    // a translated heading may have turned into a question: keep the statement after it
+    const text = raw.includes('؟') || raw.includes('?') ? raw.split(/[?？؟]\s*/).filter(Boolean).pop() || raw : raw;
+    out.push({ ...p, text: shortPoint(text, max) });
   }
   return out;
 }

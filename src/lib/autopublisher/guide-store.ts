@@ -50,6 +50,19 @@ export async function makeGuideCover(spec: GuideSpec, base: string, alt: string,
   return { url, ogUrl };
 }
 
+/** "At a glance", "Read more at" and the 3 trust items in every website language */
+const LABELS: Record<string, [string, string, string[]]> = {
+  ar: ['نظرة سريعة', 'اقرأ المزيد على', ['إرشاد خطوة بخطوة', 'رسوم واضحة', 'دعم عبر واتساب']],
+  ru: ['Коротко', 'Подробнее на', ['Пошаговое сопровождение', 'Прозрачные сборы', 'Поддержка в WhatsApp']],
+  tr: ['Bir bakışta', 'Devamını okuyun', ['Adım adım rehberlik', 'Net ücretler', 'WhatsApp desteği']],
+  zh: ['要点一览', '阅读更多', ['逐步指导', '费用透明', 'WhatsApp支持']],
+  fr: ['En bref', 'Lire la suite sur', ['Accompagnement pas à pas', 'Frais clairs', 'Assistance WhatsApp']],
+  de: ['Auf einen Blick', 'Mehr lesen auf', ['Schritt-für-Schritt-Begleitung', 'Klare Gebühren', 'WhatsApp-Support']],
+  es: ['De un vistazo', 'Lee más en', ['Guía paso a paso', 'Tarifas claras', 'Soporte por WhatsApp']],
+  ro: ['Pe scurt', 'Citește mai mult pe', ['Îndrumare pas cu pas', 'Taxe clare', 'Asistență pe WhatsApp']],
+  hi: ['एक नज़र में', 'और पढ़ें', ['चरण-दर-चरण मार्गदर्शन', 'स्पष्ट शुल्क', 'व्हाट्सऐप सहायता']],
+};
+
 const CACHE = path.join(UPLOAD_ROOT, 'media', 'covers');
 
 /**
@@ -78,16 +91,16 @@ export async function localizedGuideCover(postId: string, locale: string): Promi
       complete = true;
     }
   }
-  // small labels: translated (and remembered) by the site's translator; English when it is busy
-  const labels = [spec.kicker, spec.listTitle, spec.readMore, ...spec.trust.map((t) => t.text)];
-  let tl = labels;
-  try {
-    tl = await translateTexts(labels, locale);
-  } catch {
-    /* keep English labels */
+  // the fixed labels are built in (instant, always right); the category comes from the post's translation
+  const L = LABELS[locale];
+  let kicker = String(tr?.category || '').trim();
+  if (!kicker) {
+    kicker = (await translateTexts([spec.kicker], locale).catch(() => [spec.kicker]))[0] || spec.kicker;
+    if (kicker === spec.kicker) complete = false;
   }
-  if (tl.filter((x, i) => x !== labels[i]).length < Math.ceil(labels.length / 2)) complete = false;
-  const local: GuideSpec = { ...spec, kicker: tl[0], listTitle: tl[1], readMore: tl[2], trust: spec.trust.map((t, i) => ({ ...t, text: tl[3 + i] || t.text })), points };
+  const local: GuideSpec = L
+    ? { ...spec, kicker, listTitle: L[0], readMore: L[1], trust: spec.trust.map((t, i) => ({ ...t, text: L[2][i] || t.text })), points }
+    : { ...spec, kicker, points };
   const hash = guideHash(local, main, sub, locale);
   const file = path.join(CACHE, locale, `${postId}-${hash}.webp`);
   const hit = await fs.readFile(file).catch(() => null);
