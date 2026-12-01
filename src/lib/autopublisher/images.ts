@@ -445,7 +445,8 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   const bspec = fastWords ? bannerSpecFrom({ title: ctx.topic, contentHtml: (ctx.headings || []).map((h) => `<h2>${h}</h2>`).join('') }, '') : null;
   const words = banner
     ? bspec
-      ? { ...bannerText(bspec, ctx.topic, shortClause(ctx.summary || '', 48), 'en'), visaCard: false }
+      ? // the gold visa card on the photo: for visa-card topics, and now and then for other visa titles (variety)
+        { ...bannerText(bspec, ctx.topic, shortClause(ctx.summary || '', 48), 'en'), visaCard: /visa card|residence card|emirates id|approval|issued|look like|stamp/i.test(ctx.topic) || ctx.variant % 3 === 0 }
       : await coverText({ title: ctx.topic, summary: ctx.summary, headings: ctx.headings, facts: (await companyFacts(cfg).catch(() => ({ text: '' }))).text })
     : null;
   // a title about a visa gets the gold UAE GOLDEN VISA card on its cover (drawn by us, so the lettering is exact)
