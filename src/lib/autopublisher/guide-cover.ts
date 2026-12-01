@@ -142,7 +142,7 @@ export function pointsFromTranslation(spec: GuideSpec, html: string, quickAnswer
     const raw = p.src.t === 'li' ? parts.li[p.src.n]?.text : p.src.t === 'qa' ? parts.qa[p.src.n] : parts.h2[p.src.n];
     if (!raw) return null;
     // a translated heading may have turned into a question: keep the statement after it
-    const text = raw.includes('؟') || raw.includes('?') ? raw.split(/[?？؟]\s*/).filter(Boolean).pop() || raw : raw;
+    const text = /[?？؟]/.test(raw) ? raw.split(/[?？؟]\s*/).filter(Boolean).pop() || raw : raw;
     out.push({ ...p, text: shortPoint(text, max) });
   }
   return out;

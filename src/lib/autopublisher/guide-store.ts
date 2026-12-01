@@ -84,7 +84,7 @@ export async function localizedGuideCover(postId: string, locale: string): Promi
   if (tr?.title && tr?.content) {
     const own = splitColon(String(tr.title));
     main = own.main;
-    sub = own.rest || (spec.subtitle ? shortClause(String(tr.excerpt || ''), 64) : '');
+    sub = own.rest || (spec.subtitle ? shortClause(String(tr.excerpt || ''), locale === 'zh' ? 32 : 64) : '');
     const fromTr = pointsFromTranslation(spec, String(tr.content), '', locale);
     if (fromTr) {
       points = fromTr;
