@@ -5,6 +5,9 @@ import { getSetting } from '@/lib/settings';
 import { AutoConfig, getAutoConfig, KING_MAKER_BASE, KING_MAKER_FAST_BASE, ProviderId } from './config';
 import { aiCallsToday, autoLog, countAiCall, setBackoff } from './log';
 import { outputBudget, parseJsonLoose, scrubSecrets } from './pure';
+const KM_TIMEOUT_MS = Number(process.env.KING_MAKER_TIMEOUT_MS) || 17 * 60_000;
+const KM_MAX_TOKENS = Number(process.env.KING_MAKER_MAX_TOKENS) || 6000;
+
 export { outputBudget, thinkingModel } from './pure';
 
 export class AiError extends Error {
@@ -64,6 +67,8 @@ export async function complete(opts: CompleteOpts): Promise<string> {
     try {
       if (pid === 'gemini') return await callGemini(key, model, opts, temperature, maxTokens, timeoutMs);
       if (pid === 'claude') return await callClaude(key, model, opts, temperature, maxTokens, timeoutMs);
+      // Own AI server (CPU): a full article takes ~10 min, so give it time (under the 20-min job lock) and a sane reply size
+      if (pid === 'kingmaker' && !opts.fast) return await callOpenAiCompatible(pid, key, model, opts, temperature, Math.min(maxTokens, KM_MAX_TOKENS), Math.max(timeoutMs, KM_TIMEOUT_MS));
       return await callOpenAiCompatible(pid, key, model, opts, temperature, maxTokens, timeoutMs);
     } catch (e: any) {
       throw e instanceof AiError ? e : new AiError(e?.name === 'TimeoutError' || e?.name === 'AbortError' ? 'network' : 'other', e?.message || String(e));
