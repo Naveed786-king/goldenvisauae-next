@@ -269,9 +269,43 @@ async function callOpenAiCompatible(id: ProviderId, key: string, model: string, 
     headers['X-Title'] = 'Golden Visa UAE Auto Publisher';
   }
   const who = isOpenAi ? 'OpenAI' : isKing ? 'King Maker' : 'OpenRouter';
+  // Own AI server (CPU): a full article takes ~10 min and sends nothing until it is done, but Node's fetch drops a
+  // silent connection after 5 min ("fetch failed"). Streaming keeps words flowing, so the long write survives.
+  if (isKing && !o.fast) return streamKingMaker(url, headers, { ...body, stream: true }, timeoutMs);
   const j = await http(url, { method: 'POST', headers, body: JSON.stringify(body) }, timeoutMs, who);
   const out = String(j?.choices?.[0]?.message?.content || '').trim();
   if (!out) throw new AiError('bad_output', `${who} returned no text (${j?.choices?.[0]?.finish_reason || 'empty'})`);
+  return out;
+}
+
+async function streamKingMaker(url: string, headers: Record<string, string>, body: any, timeoutMs: number): Promise<string> {
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
+  if (!res.ok || !res.body) {
+    const t = await res.text().catch(() => '');
+    throw new AiError(res.status === 401 || res.status === 403 ? 'config' : res.status === 429 ? 'quota' : 'other', `King Maker HTTP ${res.status}: ${scrubSecrets(t).slice(0, 200)}`);
+  }
+  const dec = new TextDecoder();
+  let buf = '';
+  let out = '';
+  let finish = '';
+  for await (const part of res.body as any) {
+    buf += dec.decode(part, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim();
+      buf = buf.slice(nl + 1);
+      if (!line.startsWith('data:')) continue;
+      const data = line.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try {
+        const m = JSON.parse(data);
+        out += m?.choices?.[0]?.delta?.content || '';
+        finish = m?.choices?.[0]?.finish_reason || finish;
+      } catch { /* a partial line: wait for the rest */ }
+    }
+  }
+  out = out.trim();
+  if (!out) throw new AiError('bad_output', `King Maker returned no text (${finish || 'empty'})`);
   return out;
 }
 
