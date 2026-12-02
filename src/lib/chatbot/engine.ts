@@ -279,6 +279,18 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   // Own AI server (CPU): send only what this question needs, so the reply comes in seconds instead of minutes
   const lean = cfg.provider === 'kingmaker';
   const lang = visitorLanguage(text, input.locale);
+  // "I want to apply" / "how do I apply" / "status": answer at once with the right page (any provider)
+  if (!masked.length && text.split(/\s+/).length <= 12 && (lang === 'English' || /hinglish/i.test(lang))) {
+    const t0 = text.toLowerCase();
+    if (/\b(apply|applying|application form|start (my|the) (application|process)|register)\b|apply kar/.test(t0) && !/\b(rejected|refused|cost|fee|price|document|eligible|time|long)\b/.test(t0)) {
+      await countReply();
+      return finish('You can apply online right now at /apply — it takes about 5 minutes. After you submit, our advisor checks your documents and confirms every next step with you. Prefer to talk first? Tap WhatsApp below.', 'apply', { topic: 'Wants to apply', wa: 'Hello, I would like to apply for the UAE Golden Visa.' });
+    }
+    if (/\b(check|track)\b.*\bstatus\b|\bstatus\b.*\b(visa|application)\b/.test(t0)) {
+      await countReply();
+      return finish('You can check your visa or application status any time at /check-visa-status. If anything looks wrong, tap WhatsApp below and an advisor will check it for you.', null);
+    }
+  }
   if (lean && !masked.length) {
     const general = instantGeneral(text, lang);
     if (general) { await countReply(); return finish(general, null); }
