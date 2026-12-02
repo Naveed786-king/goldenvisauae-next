@@ -261,8 +261,9 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
     const saved = await prisma.chatSession.update({ where: { id: session!.id }, data });
     // a Lead as soon as there is something to follow up (handover or contact details)
     if (handedNow || contact.phone || contact.email) await upsertLead(saved, reason, extra.topic).catch((e) => console.error(`[chat] could not save the lead for chat ${saved.id}:`, e instanceof Error ? e.message : e));
-    const url = handedNow ? whatsappLink(waNumber, extra.wa || `Hello, I chatted with your website assistant about: ${saved.summary || 'a UAE visa question'}.`) : null;
-    return { sessionId: saved.id, reply, handover: url ? { url, reason: reason! } : null, masked: masked.length > 0 };
+    // the WhatsApp button shows under EVERY reply (handover just marks the chat for the team)
+    const url = waNumber ? whatsappLink(waNumber, extra.wa || `Hello, I chatted with your website assistant about: ${saved.summary || text.slice(0, 120) || 'a UAE visa question'}.`) : null;
+    return { sessionId: saved.id, reply, handover: url ? { url, reason: reason || 'chat' } : null, masked: masked.length > 0 };
   };
 
   const idNote = masked.length ? '\n(Note to assistant: the visitor typed an ID or card number; it was removed. Remind them not to share it.)' : '';
