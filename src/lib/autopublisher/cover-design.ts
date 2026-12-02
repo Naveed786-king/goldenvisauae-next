@@ -132,9 +132,13 @@ type FontSet = typeof FONT;
 /** Fonts that can write this language (Latin and Cyrillic use the site's own Cormorant and Inter) */
 function fontsFor(locale?: string): FontSet {
   const f = (file: string, name: string) => ({ file: path.join(FONT_DIR, file), name });
-  if (locale === 'ar') return { display: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), sans: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), sansMedium: f('GV-Arabic-Medium.ttf', 'GVArabicText,') };
+  if (locale === 'ar' || locale === 'fa' || locale === 'ur') return { display: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), sans: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), sansMedium: f('GV-Arabic-Medium.ttf', 'GVArabicText,') };
   if (locale === 'hi') return { display: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), sans: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), sansMedium: f('GV-Hindi-Medium.ttf', 'GVHindiText,') };
   if (locale === 'zh') return { display: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), sans: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), sansMedium: f('GV-Chinese-SemiBold.ttf', 'GVChinese,') };
+  if (locale === 'ja') return { display: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,'), sans: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,'), sansMedium: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,') };
+  if (locale === 'ko') return { display: f('GV-Korean-SemiBold.ttf', 'GVKorean,'), sans: f('GV-Korean-SemiBold.ttf', 'GVKorean,'), sansMedium: f('GV-Korean-SemiBold.ttf', 'GVKorean,') };
+  if (locale === 'bn') return { display: f('GV-Bengali-SemiBold.ttf', 'GVBengali,'), sans: f('GV-Bengali-SemiBold.ttf', 'GVBengali,'), sansMedium: f('GV-Bengali-Medium.ttf', 'GVBengaliText,') };
+  // Cyrillic, Turkish, Polish…: the Latin serif has no Cyrillic italics/swash issues, but use the sans for headings in those scripts for clean letters
   return FONT;
 }
 
@@ -199,7 +203,7 @@ const rr = (x: number, y: number, w: number, h: number, r: number) => `M${x + r}
  */
 export async function composeCover(photo: Buffer, text: CoverText, brand: CoverBrand, W = 1600, H = 900, opts: { visaCard?: boolean; locale?: string } = {}): Promise<Buffer> {
   const FONT = fontsFor(opts.locale);
-  const latin = !opts.locale || /^(en|ru|tr|fr|de|es|ro)$/.test(opts.locale);
+  const latin = !opts.locale || /^(en|ru|tr|fr|de|es|ro|it|pt|nl|pl|id|uk|kk)$/.test(opts.locale);
   const flop = new Set<OverlayOptions>(); // shape layers that are mirrored themselves (not only moved) for Arabic
   const k = W / 1600;
   const px = (n: number) => Math.round(n * k);
@@ -337,7 +341,7 @@ export async function composeCover(photo: Buffer, text: CoverText, brand: CoverB
     layers.push({ input: rb.buf, left: rx, top: bodyH + Math.round((barH - rb.height) / 2) });
   }
 
-  if (opts.locale === 'ar') {
+  if (opts.locale === 'ar' || opts.locale === 'fa' || opts.locale === 'ur') {
     // right-to-left: every layer moves to the mirrored place; photo, fade and bar shapes are mirrored too
     for (const l of layers) {
       const input = l.input as Buffer;

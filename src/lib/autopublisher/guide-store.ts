@@ -62,6 +62,18 @@ const LABELS: Record<string, [string, string, string[]]> = {
   es: ['De un vistazo', 'Lee más en', ['Guía paso a paso', 'Tarifas claras', 'Soporte por WhatsApp']],
   ro: ['Pe scurt', 'Citește mai mult pe', ['Îndrumare pas cu pas', 'Taxe clare', 'Asistență pe WhatsApp']],
   hi: ['एक नज़र में', 'और पढ़ें', ['चरण-दर-चरण मार्गदर्शन', 'स्पष्ट शुल्क', 'व्हाट्सऐप सहायता']],
+  ur: ["ایک نظر میں", "مزید پڑھیں", ["قدم بہ قدم رہنمائی", "واضح فیس", "واٹس ایپ سپورٹ"]],
+  fa: ["در یک نگاه", "بیشتر بخوانید در", ["راهنمایی گام به گام", "هزینه‌های شفاف", "پشتیبانی واتس‌اپ"]],
+  it: ["In breve", "Leggi di più su", ["Assistenza passo dopo passo", "Costi chiari", "Supporto WhatsApp"]],
+  pt: ["Em resumo", "Leia mais em", ["Orientação passo a passo", "Taxas claras", "Suporte por WhatsApp"]],
+  nl: ["In één oogopslag", "Lees meer op", ["Stap-voor-stap begeleiding", "Duidelijke kosten", "WhatsApp-ondersteuning"]],
+  pl: ["W skrócie", "Czytaj więcej na", ["Pomoc krok po kroku", "Jasne opłaty", "Wsparcie przez WhatsApp"]],
+  id: ["Sekilas", "Baca selengkapnya di", ["Panduan langkah demi langkah", "Biaya transparan", "Dukungan WhatsApp"]],
+  ja: ["ひと目でわかる", "詳しくはこちら", ["ステップごとのサポート", "明確な料金", "WhatsAppサポート"]],
+  ko: ["한눈에 보기", "자세히 보기", ["단계별 안내", "투명한 비용", "WhatsApp 지원"]],
+  bn: ["এক নজরে", "আরও পড়ুন", ["ধাপে ধাপে নির্দেশনা", "স্পষ্ট ফি", "হোয়াটসঅ্যাপ সহায়তা"]],
+  uk: ["Коротко", "Детальніше на", ["Супровід крок за кроком", "Прозорі збори", "Підтримка у WhatsApp"]],
+  kk: ["Қысқаша", "Толығырақ", ["Қадамдық көмек", "Ашық төлемдер", "WhatsApp қолдауы"]],
 };
 
 const CACHE = path.join(UPLOAD_ROOT, 'media', 'covers');

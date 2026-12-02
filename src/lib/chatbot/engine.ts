@@ -160,6 +160,22 @@ const GREET: Record<string, string> = {
   'Hinglish (Hindi/Urdu written in English letters, like the visitor)': 'Hello! 👋 Main UAE Golden Visa mein madad kar sakta hoon — eligibility, cost, property route, family visa aur timeline. Aap kya jaanna chahte hain?',
   Russian: 'Здравствуйте! 👋 Помогу с «золотой визой» ОАЭ — требования, стоимость, недвижимость, визы для семьи и сроки. Что вас интересует?',
   Chinese: '您好！👋 我可以帮您了解阿联酋黄金签证——申请条件、费用、房产途径、家属签证和办理时间。您想了解什么？',
+  "Persian": "سلام! 👋 می‌توانم درباره ویزای طلایی امارات کمکتان کنم — شرایط، هزینه‌ها، مسیر ملک، ویزای خانواده و زمان‌بندی. چه چیزی می‌خواهید بدانید؟",
+  "German": "Hallo! 👋 Ich helfe Ihnen gern beim UAE Golden Visa — Voraussetzungen, Kosten, Immobilien-Route, Familienvisa und Dauer. Was möchten Sie wissen?",
+  "French": "Bonjour ! 👋 Je peux vous aider pour le Golden Visa des Émirats — conditions, coûts, voie immobilière, visas familiaux et délais. Que souhaitez-vous savoir ?",
+  "Spanish": "¡Hola! 👋 Puedo ayudarte con la Golden Visa de los EAU: requisitos, costes, vía inmobiliaria, visados familiares y plazos. ¿Qué te gustaría saber?",
+  "Turkish": "Merhaba! 👋 BAE Altın Vizesi konusunda yardımcı olabilirim — uygunluk, maliyetler, gayrimenkul yolu, aile vizeleri ve süreler. Ne öğrenmek istersiniz?",
+  "Romanian": "Bună! 👋 Vă pot ajuta cu Viza de Aur din EAU — eligibilitate, costuri, varianta imobiliară, vize pentru familie și termene. Ce doriți să aflați?",
+  "Italian": "Ciao! 👋 Posso aiutarti con il Golden Visa degli Emirati: requisiti, costi, via immobiliare, visti per la famiglia e tempi. Cosa vuoi sapere?",
+  "Portuguese": "Olá! 👋 Posso ajudar com o Golden Visa dos EAU — requisitos, custos, via imobiliária, vistos para a família e prazos. O que gostaria de saber?",
+  "Dutch": "Hallo! 👋 Ik help u graag met het UAE Golden Visa — voorwaarden, kosten, vastgoedroute, gezinsvisa en doorlooptijd. Wat wilt u weten?",
+  "Polish": "Dzień dobry! 👋 Pomogę w sprawie Złotej Wizy ZEA — wymagania, koszty, ścieżka nieruchomości, wizy dla rodziny i terminy. Co chcesz wiedzieć?",
+  "Indonesian": "Halo! 👋 Saya bisa membantu soal Golden Visa UEA — syarat, biaya, jalur properti, visa keluarga, dan waktu proses. Apa yang ingin Anda ketahui?",
+  "Japanese": "こんにちは！👋 UAEゴールデンビザについてご案内します — 申請資格、費用、不動産ルート、家族ビザ、手続き期間など。何を知りたいですか？",
+  "Korean": "안녕하세요! 👋 UAE 골든 비자에 대해 도와드릴게요 — 자격 요건, 비용, 부동산 경로, 가족 비자, 처리 기간. 무엇이 궁금하신가요?",
+  "Bengali": "হ্যালো! 👋 ইউএই গোল্ডেন ভিসা নিয়ে সাহায্য করতে পারি — যোগ্যতা, খরচ, সম্পত্তি রুট, পরিবারের ভিসা ও সময়। আপনি কী জানতে চান?",
+  "Ukrainian": "Вітаю! 👋 Допоможу із Золотою візою ОАЕ — вимоги, витрати, шлях через нерухомість, візи для сім’ї та терміни. Що вас цікавить?",
+  "Kazakh": "Сәлеметсіз бе! 👋 БАӘ алтын визасы бойынша көмектесемін — талаптар, шығындар, жылжымайтын мүлік, отбасы визалары және мерзімдер. Не білгіңіз келеді?",
 };
 const GENERAL: { re: RegExp; a: string }[] = [
   { re: /\b(what('?s| is)( the| a)? (uae |dubai )?golden visa|golden visa (meaning|explained)|tell me about (the )?golden visa)\b/i, a: 'The UAE Golden Visa is a 10-year renewable residency for investors, property owners, entrepreneurs, skilled professionals and other talent. You do not need an employer sponsor, you can stay outside the UAE without losing it, and you can sponsor your family. Want to check which route fits you?' },
@@ -167,7 +183,7 @@ const GENERAL: { re: RegExp; a: string }[] = [
 ];
 function instantGeneral(text: string, lang: string): string | null {
   const t = text.trim();
-  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好)(?![a-z])/i.test(t)) return GREET[lang] || GREET.English;
+  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好|hola|bonjour|salut|hallo|ciao|ol[aá]|oi|halo|hai|cze[sś][cć]|dzie[nń] dobry|merhaba|selam|bun[aă]|こんにちは|안녕|привіт|вітаю|сәлем|নমস্কার|হ্যালো|درود)(?![a-z])/i.test(t)) return GREET[lang] || GREET.English;
   if (lang === 'English') for (const g of GENERAL) if (g.re.test(t)) return g.a;
   return null;
 }
@@ -180,6 +196,21 @@ const BUSY_REPLY: Record<string, string> = {
   Russian: 'Хороший вопрос! Наш консультант сразу даст точный ответ по вашему случаю — нажмите WhatsApp ниже, мы ответим за несколько минут.',
   Chinese: '好问题！我们的顾问可以马上为您的情况提供准确答复——请点击下方的 WhatsApp，我们会在几分钟内回复。',
   Persian: 'سؤال خوبی است! مشاور ما همین حالا پاسخ دقیق پرونده شما را می‌دهد — روی واتس‌اپ پایین بزنید، ظرف چند دقیقه پاسخ می‌دهیم.',
+  "German": "Gute Frage! Unser Berater gibt Ihnen sofort die genaue Antwort für Ihren Fall — tippen Sie unten auf WhatsApp, wir antworten in wenigen Minuten.",
+  "French": "Bonne question ! Notre conseiller vous donne tout de suite la réponse exacte pour votre cas — touchez WhatsApp ci-dessous, nous répondons en quelques minutes.",
+  "Spanish": "¡Buena pregunta! Nuestro asesor te da ahora mismo la respuesta exacta para tu caso: toca WhatsApp abajo y respondemos en minutos.",
+  "Turkish": "Güzel soru! Danışmanımız durumunuza özel kesin yanıtı hemen verebilir — aşağıdaki WhatsApp’a dokunun, dakikalar içinde yanıt veriyoruz.",
+  "Romanian": "Întrebare bună! Consultantul nostru vă dă acum răspunsul exact pentru cazul dvs. — atingeți WhatsApp mai jos, răspundem în câteva minute.",
+  "Italian": "Ottima domanda! Il nostro consulente ti dà subito la risposta esatta per il tuo caso: tocca WhatsApp qui sotto, rispondiamo in pochi minuti.",
+  "Portuguese": "Ótima pergunta! O nosso consultor dá-lhe já a resposta exata para o seu caso — toque em WhatsApp abaixo e respondemos em minutos.",
+  "Dutch": "Goede vraag! Onze adviseur geeft u direct het exacte antwoord voor uw situatie — tik hieronder op WhatsApp, we reageren binnen enkele minuten.",
+  "Polish": "Dobre pytanie! Nasz doradca od razu poda dokładną odpowiedź dla Twojej sytuacji — dotknij WhatsApp poniżej, odpowiemy w kilka minut.",
+  "Indonesian": "Pertanyaan bagus! Konsultan kami bisa memberi jawaban tepat untuk kasus Anda sekarang — ketuk WhatsApp di bawah, kami balas dalam beberapa menit.",
+  "Japanese": "良いご質問です！担当アドバイザーがあなたのケースに合わせて今すぐ正確にお答えします — 下のWhatsAppをタップしてください。数分以内に返信します。",
+  "Korean": "좋은 질문이에요! 상담사가 고객님 상황에 맞는 정확한 답변을 바로 드립니다 — 아래 WhatsApp을 눌러 주세요. 몇 분 안에 답변드립니다.",
+  "Bengali": "চমৎকার প্রশ্ন! আমাদের পরামর্শদাতা এখনই আপনার জন্য সঠিক উত্তর দিতে পারেন — নিচের WhatsApp-এ ট্যাপ করুন, কয়েক মিনিটের মধ্যে উত্তর দেব।",
+  "Ukrainian": "Гарне запитання! Наш консультант одразу дасть точну відповідь для вашої ситуації — натисніть WhatsApp нижче, ми відповімо за кілька хвилин.",
+  "Kazakh": "Жақсы сұрақ! Кеңесшіміз сіздің жағдайыңызға нақты жауапты қазір береді — төмендегі WhatsApp түймесін басыңыз, бірнеше минутта жауап береміз.",
 };
 
 /** Resolve with the model's answer, or null when it takes longer than ms */
@@ -193,13 +224,33 @@ export function visitorLanguage(text: string, locale: string): string {
   if (/[\u0679\u0688\u0691\u06BA\u06BE\u06C1\u06D2]/.test(t)) return 'Urdu';
   if (/[\u0600-\u06FF]/.test(t)) return /[\u067E\u0686\u0698\u06AF\u06CC]/.test(t) && !/[\u0629\u0623\u0625]/.test(t) ? 'Persian' : 'Arabic';
   if (/[\u0900-\u097F]/.test(t)) return 'Hindi';
-  if (/[\u0400-\u04FF]/.test(t)) return 'Russian';
-  if (/[\u4E00-\u9FFF]/.test(t)) return 'Chinese';
+  if (/[\u0400-\u04FF]/.test(t)) return /[\u04D9\u0493\u049B\u04A3\u04E9\u04B1\u04AF\u04BB]/i.test(t) ? 'Kazakh' : /[\u0457\u0454\u0491\u0456]/i.test(t) ? 'Ukrainian' : 'Russian';
+  if (/[\u3040-\u30FF]/.test(t)) return 'Japanese';
+  if (/[\uAC00-\uD7AF\u1100-\u11FF]/.test(t)) return 'Korean';
+  if (/[\u4E00-\u9FFF]/.test(t)) return locale === 'ja' ? 'Japanese' : 'Chinese';
   if (/[\u0980-\u09FF]/.test(t)) return 'Bengali';
   if (/[\u0B80-\u0BFF]/.test(t)) return 'Tamil';
   if (/[\u0D00-\u0D7F]/.test(t)) return 'Malayalam';
   if (/\b(hai|hain|kya|kaise|kitna|kitne|kitni|mujhe|mera|meri|chahiye|ke liye|ka|ki|nahi|aap|kab|kaun|karna|milega|lagta|lagega|batao|bataiye)\b/i.test(t) && (t.match(/\b(hai|hain|kya|kaise|kitna|kitne|kitni|mujhe|mera|meri|chahiye|liye|nahi|aap|kab|kaun|karna|milega|lagta|lagega|batao|bataiye)\b/gi) || []).length >= 2) return 'Hinglish (Hindi/Urdu written in English letters, like the visitor)';
-  const names: Record<string, string> = { en: 'English', ar: 'Arabic', ru: 'Russian', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', tr: 'Turkish', zh: 'Chinese', hi: 'Hindi', ur: 'Urdu', fa: 'Persian', pt: 'Portuguese' };
+  if (/[ąćęłńśźż]/i.test(t)) return 'Polish';
+  // Latin-script languages typed without accents: a few common words decide (2+ hits)
+  const WORDS: [string, RegExp][] = [
+    ['Indonesian', /\b(apa|bagaimana|saya|berapa|untuk|bisa|dengan|yang|dan|biaya|keluarga|tidak|apakah|anak|istri)\b/gi],
+    ['Italian', /\b(come|quanto|posso|per|il|della|sono|costa|famiglia|visto|dove|anche|che|mio|mia)\b/gi],
+    ['Portuguese', /\b(como|quanto|posso|para|minha|meu|custa|família|familia|voce|você|não|nao|visto|obrigado)\b/gi],
+    ['Dutch', /\b(hoe|wat|kan|ik|mijn|voor|kost|het|een|niet|gezin|visum|bedankt|wij)\b/gi],
+    ['Spanish', /\b(como|cuanto|cuánto|puedo|para|mi|cuesta|familia|visa|gracias|qué|que|hola)\b/gi],
+    ['French', /\b(comment|combien|puis|pour|mon|ma|coute|coûte|famille|visa|merci|bonjour|est-ce|je)\b/gi],
+    ['German', /\b(wie|was|kann|ich|mein|meine|für|fur|kostet|familie|visum|danke|hallo|nicht)\b/gi],
+    ['Polish', /\b(ile|jak|czy|dla|rodziny|rodzina|kosztuje|wiza|wizy|moja|moje|mam|jest|dziękuję|dziekuje)\b/gi],
+    ['Turkish', /\b(nasil|nasıl|ne|kadar|için|icin|ailem|vize|merhaba|tesekkurler|teşekkürler|mi|mı)\b/gi],
+  ];
+  if (!/\b(the|what|how|can|is|are|my|for|do|does|you)\b/i.test(t)) {
+    let best = ''; let hits = 1;
+    for (const [name, re] of WORDS) { const n = (t.match(re) || []).length; if (n > hits) { hits = n; best = name; } }
+    if (best) return best;
+  }
+  const names: Record<string, string> = { en: 'English', ar: 'Arabic', ru: 'Russian', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', tr: 'Turkish', zh: 'Chinese', hi: 'Hindi', ur: 'Urdu', fa: 'Persian', pt: 'Portuguese', ro: 'Romanian', nl: 'Dutch', pl: 'Polish', id: 'Indonesian', ja: 'Japanese', ko: 'Korean', bn: 'Bengali', uk: 'Ukrainian', kk: 'Kazakh' };
   if (/^[\x00-\x7F\s]*$/.test(t)) return 'English';
   return names[locale] || 'the same language as the visitor';
 }

@@ -136,7 +136,7 @@ export function pointsFromTranslation(spec: GuideSpec, html: string, quickAnswer
   // a saved post keeps its quick answer inside the content (<div class="quick-answer">…<p>text</p></div>)
   const qaHtml = html.match(/<div class="quick-answer">[\s\S]*?<p>(?!<strong>)([\s\S]*?)<\/p>/i)?.[1] || '';
   const parts = articleParts(html.replace(/<div class="quick-answer">[\s\S]*?<\/div>/i, ''), quickAnswer || qaHtml);
-  const max = locale === 'zh' ? 30 : 62;
+  const max = locale === 'zh' || locale === 'ja' ? 30 : 62;
   const out: GuidePoint[] = [];
   for (const p of spec.points) {
     if (!p.src) return null;
@@ -171,14 +171,14 @@ export function splitColon(title: string): { main: string; rest: string } {
 /** The title as a dark part and a gold italic accent (the last words), like the reference covers */
 export function splitAccent(main: string, locale: string): { dark: string; accent: string } {
   const t = main.trim();
-  if (locale === 'zh') {
+  if (locale === 'zh' || locale === 'ja') {
     if (t.length < 8) return { dark: t, accent: '' };
     // cut after a natural break (年 的 者 与 和 、) close to the middle, never inside a word like 房产
     const target = t.length * 0.5;
     let cut = Math.round(t.length * 0.55);
     let best = Infinity;
-    for (let i = 3; i < t.length - 2; i++) if (/[年的者与和、：:]/.test(t[i - 1]) && Math.abs(i - target) < best) (best = Math.abs(i - target)), (cut = i);
-    const v = t.indexOf('黄金签证');
+    for (let i = 3; i < t.length - 2; i++) if (/[年的者与和、：:のとはでへ]/.test(t[i - 1]) && Math.abs(i - target) < best) (best = Math.abs(i - target)), (cut = i);
+    const v = Math.max(t.indexOf('黄金签证'), t.indexOf('ゴールデンビザ'));
     if (v > 2 && Math.abs(v - target) < best) cut = v;
     return { dark: t.slice(0, cut), accent: t.slice(cut) };
   }
@@ -221,9 +221,12 @@ type Fonts = { head: Font; accent: Font; text: Font; label: Font };
 
 /** Fonts that can write this language (the site's own Inter/Cormorant for Latin and Cyrillic) */
 function fontsFor(locale: string): Fonts {
-  if (locale === 'ar') return { head: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), accent: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), text: f('GV-Arabic-Medium.ttf', 'GVArabicText,'), label: f('GV-Arabic-SemiBold.ttf', 'GVArabic,') };
+  if (locale === 'ar' || locale === 'fa' || locale === 'ur') return { head: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), accent: f('GV-Arabic-SemiBold.ttf', 'GVArabic,'), text: f('GV-Arabic-Medium.ttf', 'GVArabicText,'), label: f('GV-Arabic-SemiBold.ttf', 'GVArabic,') };
   if (locale === 'hi') return { head: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), accent: f('GV-Hindi-SemiBold.ttf', 'GVHindi,'), text: f('GV-Hindi-Medium.ttf', 'GVHindiText,'), label: f('GV-Hindi-SemiBold.ttf', 'GVHindi,') };
   if (locale === 'zh') return { head: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), accent: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), text: f('GV-Chinese-SemiBold.ttf', 'GVChinese,'), label: f('GV-Chinese-SemiBold.ttf', 'GVChinese,') };
+  if (locale === 'ja') return { head: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,'), accent: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,'), text: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,'), label: f('GV-Japanese-SemiBold.ttf', 'GVJapanese,') };
+  if (locale === 'ko') return { head: f('GV-Korean-SemiBold.ttf', 'GVKorean,'), accent: f('GV-Korean-SemiBold.ttf', 'GVKorean,'), text: f('GV-Korean-SemiBold.ttf', 'GVKorean,'), label: f('GV-Korean-SemiBold.ttf', 'GVKorean,') };
+  if (locale === 'bn') return { head: f('GV-Bengali-SemiBold.ttf', 'GVBengali,'), accent: f('GV-Bengali-SemiBold.ttf', 'GVBengali,'), text: f('GV-Bengali-Medium.ttf', 'GVBengaliText,'), label: f('GV-Bengali-SemiBold.ttf', 'GVBengali,') };
   return { head: f('Inter-SemiBold.ttf', 'GVSans,'), accent: f('GV-Serif-Italic.ttf', 'GVSerifItalic, Italic'), text: f('Inter-Medium.ttf', 'GVSansText,'), label: f('Inter-SemiBold.ttf', 'GVSans,') };
 }
 
@@ -271,9 +274,9 @@ const icon = (name: string, x: number, y: number, size: number, color: string, s
 export async function renderGuideCover(spec: GuideSpec, main: string, sub: string, brand: CoverBrand & { name?: string }, locale = 'en'): Promise<Buffer> {
   const W = 1600;
   const H = 900;
-  const rtl = locale === 'ar';
+  const rtl = locale === 'ar' || locale === 'fa' || locale === 'ur';
   const F = fontsFor(locale);
-  const upper = (s: string) => (locale === 'en' || /^(ru|tr|fr|de|es|ro)$/.test(locale) ? s.toLocaleUpperCase(locale) : s);
+  const upper = (s: string) => (locale === 'en' || /^(ru|tr|fr|de|es|ro|it|pt|nl|pl|id|uk|kk)$/.test(locale) ? s.toLocaleUpperCase(locale) : s);
   const { gold, ink } = brand.colors;
   const goldDeep = '#B8892F';
   const X = (x: number, w = 0) => (rtl ? W - x - w : x);
@@ -366,24 +369,24 @@ export async function renderGuideCover(spec: GuideSpec, main: string, sub: strin
   // title: dark part + gold italic accent. One line each when it fits; the sizes shrink until the
   // subtitle still fits above the bar
   const { dark, accent } = splitAccent(main, locale);
-  const latin = locale === 'en' || /^(ru|tr|fr|de|es|ro)$/.test(locale);
-  const line = async (t: string, font: Font, size: number, color: string, maxH: number) => {
-    const one = await text(t, font, size, color, RW, { align, minSize: Math.round(size * 0.78) });
-    return one.width < RW ? one : text(t, font, size, color, RW, { align, wrap: true, maxHeight: maxH, minSize: 36, lineSpacing: -0.08 });
+  const latin = locale === 'en' || /^(ru|tr|fr|de|es|ro|it|pt|nl|pl|id|uk|kk)$/.test(locale);
+  const line = async (t: string, font: Font, size: number, color: string, maxH: number, oneLineMin = 0.78) => {
+    const one = await text(t, font, size, color, RW, { align, minSize: Math.round(size * oneLineMin) });
+    return one.width < RW ? one : text(t, font, size, color, RW, { align, wrap: true, maxHeight: maxH, minSize: 36, lineSpacing: 0 });
   };
   const top = y;
   let parts: { td: Txt; ta: Txt | null; ts: Txt | null } | null = null;
   for (const k of [1, 0.88, 0.78, 0.68]) {
-    const big = Math.round((locale === 'zh' ? 66 : 74) * k);
+    const big = Math.round((locale === 'zh' || locale === 'ja' ? 66 : 74) * k);
     const td = await line(dark || main, F.head, big, ink, accent ? 180 : 270);
-    const ta = accent ? await line(accent, F.accent, latin ? big + 8 : big, goldDeep, 170) : null;
+    const ta = accent ? await line(accent, F.accent, latin ? big + 8 : big, goldDeep, 170, 0.6) : null; // the gold accent stays on one line
     const ts = sub ? await text(sub, F.text, Math.round(30 * Math.max(k, 0.85)), '#5E554A', RW, { align, wrap: true, maxHeight: 84, minSize: 20 }) : null;
     parts = { td, ta, ts };
-    if (top + td.height + 4 + (ta?.height || 0) + 60 + (ts?.height || 0) <= BY - 34) break;
+    if (top + td.height + 14 + (ta?.height || 0) + 60 + (ts?.height || 0) <= BY - 34) break;
   }
   const { td, ta, ts } = parts!;
   put(td, RX, RW, y);
-  y += td.height + 4;
+  y += td.height + 14;
   if (ta) {
     put(ta, RX, RW, y);
     y += ta.height;
@@ -451,6 +454,18 @@ export const BANNER_WORDS: Record<string, Record<string, string>> = {
   es: { Eligibility: 'Requisitos', Documents: 'Documentos', Costs: 'Costes', Steps: 'Pasos', Timeline: 'Plazos', Family: 'Familia', Property: 'Inmuebles', Salary: 'Salario', Investment: 'Inversión', Medical: 'Médico', Students: 'Estudiantes', Benefits: 'Ventajas', 'Golden Visa': 'Golden Visa', Rules: 'Normas', Attestation: 'Legalización', 'Expert support': 'Ayuda experta' },
   ro: { Eligibility: 'Eligibilitate', Documents: 'Documente', Costs: 'Costuri', Steps: 'Pași', Timeline: 'Durată', Family: 'Familie', Property: 'Imobiliare', Salary: 'Salariu', Investment: 'Investiții', Medical: 'Medical', Students: 'Studenți', Benefits: 'Avantaje', 'Golden Visa': 'Viza de Aur', Rules: 'Reguli', Attestation: 'Apostilare', 'Expert support': 'Sprijin expert' },
   hi: { Eligibility: 'पात्रता', Documents: 'दस्तावेज़', Costs: 'लागत', Steps: 'प्रक्रिया', Timeline: 'समय', Family: 'परिवार', Property: 'संपत्ति', Salary: 'वेतन', Investment: 'निवेश', Medical: 'मेडिकल', Students: 'छात्र', Benefits: 'लाभ', 'Golden Visa': 'गोल्डन वीज़ा', Rules: 'नियम', Attestation: 'सत्यापन', 'Expert support': 'विशेषज्ञ सहायता' },
+  ur: { Eligibility: "اہلیت", Documents: "دستاویزات", Costs: "اخراجات", Steps: "مراحل", Timeline: "دورانیہ", Family: "خاندان", Property: "جائیداد", Salary: "تنخواہ", Investment: "سرمایہ کاری", Medical: "میڈیکل", Students: "طلبہ", Benefits: "فوائد", "Golden Visa": "گولڈن ویزا", Rules: "قواعد", Attestation: "تصدیق", "Expert support": "ماہرین کی مدد" },
+  fa: { Eligibility: "شرایط", Documents: "مدارک", Costs: "هزینه‌ها", Steps: "مراحل", Timeline: "زمان‌بندی", Family: "خانواده", Property: "ملک", Salary: "حقوق", Investment: "سرمایه‌گذاری", Medical: "معاینه پزشکی", Students: "دانشجویان", Benefits: "مزایا", "Golden Visa": "ویزای طلایی", Rules: "قوانین", Attestation: "تأیید اسناد", "Expert support": "پشتیبانی متخصص" },
+  it: { Eligibility: "Requisiti", Documents: "Documenti", Costs: "Costi", Steps: "Passaggi", Timeline: "Tempi", Family: "Famiglia", Property: "Immobili", Salary: "Stipendio", Investment: "Investimento", Medical: "Visita medica", Students: "Studenti", Benefits: "Vantaggi", "Golden Visa": "Golden Visa", Rules: "Regole", Attestation: "Legalizzazione", "Expert support": "Supporto esperto" },
+  pt: { Eligibility: "Requisitos", Documents: "Documentos", Costs: "Custos", Steps: "Etapas", Timeline: "Prazos", Family: "Família", Property: "Imóveis", Salary: "Salário", Investment: "Investimento", Medical: "Exame médico", Students: "Estudantes", Benefits: "Benefícios", "Golden Visa": "Golden Visa", Rules: "Regras", Attestation: "Legalização", "Expert support": "Apoio especializado" },
+  nl: { Eligibility: "Voorwaarden", Documents: "Documenten", Costs: "Kosten", Steps: "Stappen", Timeline: "Doorlooptijd", Family: "Gezin", Property: "Vastgoed", Salary: "Salaris", Investment: "Investering", Medical: "Medisch", Students: "Studenten", Benefits: "Voordelen", "Golden Visa": "Golden Visa", Rules: "Regels", Attestation: "Legalisatie", "Expert support": "Deskundige hulp" },
+  pl: { Eligibility: "Wymagania", Documents: "Dokumenty", Costs: "Koszty", Steps: "Kroki", Timeline: "Czas", Family: "Rodzina", Property: "Nieruchomości", Salary: "Wynagrodzenie", Investment: "Inwestycja", Medical: "Badania", Students: "Studenci", Benefits: "Korzyści", "Golden Visa": "Złota Wiza", Rules: "Zasady", Attestation: "Legalizacja", "Expert support": "Wsparcie eksperta" },
+  id: { Eligibility: "Syarat", Documents: "Dokumen", Costs: "Biaya", Steps: "Langkah", Timeline: "Waktu", Family: "Keluarga", Property: "Properti", Salary: "Gaji", Investment: "Investasi", Medical: "Medis", Students: "Pelajar", Benefits: "Manfaat", "Golden Visa": "Golden Visa", Rules: "Aturan", Attestation: "Legalisasi", "Expert support": "Bantuan ahli" },
+  ja: { Eligibility: "申請資格", Documents: "必要書類", Costs: "費用", Steps: "手続き", Timeline: "期間", Family: "家族", Property: "不動産", Salary: "給与", Investment: "投資", Medical: "健康診断", Students: "学生", Benefits: "メリット", "Golden Visa": "ゴールデンビザ", Rules: "規則", Attestation: "認証", "Expert support": "専門家サポート" },
+  ko: { Eligibility: "자격 요건", Documents: "필요 서류", Costs: "비용", Steps: "절차", Timeline: "소요 기간", Family: "가족", Property: "부동산", Salary: "급여", Investment: "투자", Medical: "건강검진", Students: "학생", Benefits: "혜택", "Golden Visa": "골든 비자", Rules: "규정", Attestation: "공증", "Expert support": "전문가 지원" },
+  bn: { Eligibility: "যোগ্যতা", Documents: "কাগজপত্র", Costs: "খরচ", Steps: "ধাপ", Timeline: "সময়সীমা", Family: "পরিবার", Property: "সম্পত্তি", Salary: "বেতন", Investment: "বিনিয়োগ", Medical: "মেডিকেল", Students: "শিক্ষার্থী", Benefits: "সুবিধা", "Golden Visa": "গোল্ডেন ভিসা", Rules: "নিয়ম", Attestation: "সত্যায়ন", "Expert support": "বিশেষজ্ঞ সহায়তা" },
+  uk: { Eligibility: "Вимоги", Documents: "Документи", Costs: "Витрати", Steps: "Кроки", Timeline: "Терміни", Family: "Сім’я", Property: "Нерухомість", Salary: "Зарплата", Investment: "Інвестиції", Medical: "Медогляд", Students: "Студенти", Benefits: "Переваги", "Golden Visa": "Золота віза", Rules: "Правила", Attestation: "Легалізація", "Expert support": "Допомога експертів" },
+  kk: { Eligibility: "Талаптар", Documents: "Құжаттар", Costs: "Шығындар", Steps: "Қадамдар", Timeline: "Мерзім", Family: "Отбасы", Property: "Жылжымайтын мүлік", Salary: "Жалақы", Investment: "Инвестиция", Medical: "Медициналық тексеру", Students: "Студенттер", Benefits: "Артықшылықтар", "Golden Visa": "Алтын виза", Rules: "Ережелер", Attestation: "Растау", "Expert support": "Сарапшы көмегі" },
 };
 
 /** Banner words keyed for translation: cards and bar items keep their English key */
@@ -501,7 +516,7 @@ export function bannerText(b: BannerSpec, title: string, subtitle: string, local
     line2,
     subtitle: rest || subtitle,
     cards: b.cards.map((c) => ({ label: tr(c.key), icon: c.icon })),
-    features: b.features.map((f) => ({ label: f.key === 'Rules' ? (locale === 'zh' ? `${f.year}年${tr('Rules')}` : /^(ar|tr|hi)$/.test(locale) ? `${tr('Rules')} ${f.year}` : `${f.year} ${tr('Rules')}`) : tr(f.key), icon: f.icon })),
+    features: b.features.map((f) => ({ label: f.key === 'Rules' ? (locale === 'zh' || locale === 'ja' ? `${f.year}年${tr('Rules')}` : /^(ar|tr|hi|ur|fa|bn)$/.test(locale) ? `${tr('Rules')} ${f.year}` : `${f.year} ${tr('Rules')}`) : tr(f.key), icon: f.icon })),
     visaCard: !!b.visaCard,
   };
 }

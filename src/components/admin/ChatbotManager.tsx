@@ -3,19 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Bot, FlaskConical, MessageSquare, RefreshCw, Save, Search, Trash2 } from 'lucide-react';
 import { Btn, Card, Empty, Modal, PageTitle, Spinner, Toggle, api, confirmDialog, toast } from './ui';
 import { cn } from '@/lib/utils';
+import { LOCALES as I18N_LOCALES } from '@/lib/i18n/config';
 
-const LANGS: [string, string][] = [
-  ['en', 'English'],
-  ['ar', 'Arabic'],
-  ['ru', 'Russian'],
-  ['tr', 'Turkish'],
-  ['zh', 'Chinese'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['es', 'Spanish'],
-  ['ro', 'Romanian'],
-  ['hi', 'Hindi'],
-];
+const LANGS: [string, string][] = I18N_LOCALES.map((l) => [l.code, l.name]);
 const REASON: Record<string, string> = { apply: 'Wants to apply', quote: 'Personal quote', unknown: 'Could not answer', human: 'Asked for a human' };
 
 export default function ChatbotManager({ openChat }: { openChat?: string }) {
@@ -332,7 +322,7 @@ function Settings({ cfg, patch, providers }: { cfg: any; patch: (fn: (c: any) =>
           {LANGS.map(([code, name]) => (
             <div key={code}>
               <label className="admin-label">{name}</label>
-              <textarea rows={2} dir={code === 'ar' ? 'rtl' : 'ltr'} className="admin-input" value={cfg.greetings?.[code] || ''} onChange={(e) => patch((c) => (c.greetings = { ...c.greetings, [code]: e.target.value }))} />
+              <textarea rows={2} dir={I18N_LOCALES.find((l) => l.code === code)?.dir || 'ltr'} className="admin-input" value={cfg.greetings?.[code] || ''} onChange={(e) => patch((c) => (c.greetings = { ...c.greetings, [code]: e.target.value }))} />
             </div>
           ))}
         </div>

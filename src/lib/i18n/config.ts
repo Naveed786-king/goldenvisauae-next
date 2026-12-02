@@ -1,7 +1,7 @@
 // Website languages. English is the main language (URLs without prefix).
 // Other languages live under /ar, /ru, /tr ... e.g. /ar/about-us
 
-export type Locale = 'en' | 'ar' | 'ru' | 'tr' | 'zh' | 'fr' | 'de' | 'es' | 'ro' | 'hi';
+export type Locale = 'en' | 'ar' | 'ru' | 'tr' | 'zh' | 'fr' | 'de' | 'es' | 'ro' | 'hi' | 'ur' | 'fa' | 'it' | 'pt' | 'nl' | 'pl' | 'id' | 'ja' | 'ko' | 'bn' | 'uk' | 'kk';
 
 export const LOCALES: { code: Locale; name: string; native: string; dir: 'ltr' | 'rtl'; flag: string; google: string; deepl?: string; htmlLang: string }[] = [
   { code: 'en', name: 'English', native: 'English', dir: 'ltr', flag: '🇬🇧', google: 'en', deepl: 'EN-GB', htmlLang: 'en' },
@@ -14,6 +14,18 @@ export const LOCALES: { code: Locale; name: string; native: string; dir: 'ltr' |
   { code: 'es', name: 'Spanish', native: 'Español', dir: 'ltr', flag: '🇪🇸', google: 'es', deepl: 'ES', htmlLang: 'es' },
   { code: 'ro', name: 'Romanian', native: 'Română', dir: 'ltr', flag: '🇷🇴', google: 'ro', deepl: 'RO', htmlLang: 'ro' },
   { code: 'hi', name: 'Hindi', native: 'हिन्दी', dir: 'ltr', flag: '🇮🇳', google: 'hi', htmlLang: 'hi' },
+  { code: 'ur', name: 'Urdu', native: 'اردو', dir: 'rtl', flag: '🇵🇰', google: 'ur', htmlLang: 'ur' },
+  { code: 'fa', name: 'Persian', native: 'فارسی', dir: 'rtl', flag: '🇮🇷', google: 'fa', htmlLang: 'fa' },
+  { code: 'it', name: 'Italian', native: 'Italiano', dir: 'ltr', flag: '🇮🇹', google: 'it', deepl: 'IT', htmlLang: 'it' },
+  { code: 'pt', name: 'Portuguese', native: 'Português', dir: 'ltr', flag: '🇵🇹', google: 'pt', deepl: 'PT-PT', htmlLang: 'pt' },
+  { code: 'nl', name: 'Dutch', native: 'Nederlands', dir: 'ltr', flag: '🇳🇱', google: 'nl', deepl: 'NL', htmlLang: 'nl' },
+  { code: 'pl', name: 'Polish', native: 'Polski', dir: 'ltr', flag: '🇵🇱', google: 'pl', deepl: 'PL', htmlLang: 'pl' },
+  { code: 'id', name: 'Indonesian', native: 'Bahasa Indonesia', dir: 'ltr', flag: '🇮🇩', google: 'id', deepl: 'ID', htmlLang: 'id' },
+  { code: 'ja', name: 'Japanese', native: '日本語', dir: 'ltr', flag: '🇯🇵', google: 'ja', deepl: 'JA', htmlLang: 'ja' },
+  { code: 'ko', name: 'Korean', native: '한국어', dir: 'ltr', flag: '🇰🇷', google: 'ko', deepl: 'KO', htmlLang: 'ko' },
+  { code: 'bn', name: 'Bengali', native: 'বাংলা', dir: 'ltr', flag: '🇧🇩', google: 'bn', htmlLang: 'bn' },
+  { code: 'uk', name: 'Ukrainian', native: 'Українська', dir: 'ltr', flag: '🇺🇦', google: 'uk', deepl: 'UK', htmlLang: 'uk' },
+  { code: 'kk', name: 'Kazakh', native: 'Қазақша', dir: 'ltr', flag: '🇰🇿', google: 'kk', htmlLang: 'kk' },
 ];
 
 export const DEFAULT_LOCALE: Locale = 'en';

@@ -4,19 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Copy, Eye, FilePenLine, Layers, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Send, Trash2, Undo2, Wand2 } from 'lucide-react';
 import { Btn, Card, Empty, Modal, Spinner, Toggle, api, confirmDialog, toast } from './ui';
 import { cn } from '@/lib/utils';
+import { LOCALES as I18N_LOCALES } from '@/lib/i18n/config';
 
-const LOCALES = [
-  ['en', 'English'],
-  ['ar', 'Arabic'],
-  ['ru', 'Russian'],
-  ['tr', 'Turkish'],
-  ['zh', 'Chinese'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['es', 'Spanish'],
-  ['ro', 'Romanian'],
-  ['hi', 'Hindi'],
-];
+const LOCALES: [string, string][] = I18N_LOCALES.map((l) => [l.code, l.name]);
 const STAGE_LABEL: Record<string, string> = { queued: 'Queued', research: 'Research', brief: 'Brief', write: 'Writing', edit: 'Editing', check: 'Checks', images: 'Pictures', publish: 'Publishing', pictures: 'Live · adding pictures', native: 'Native languages', done: 'Done', held: 'Held', failed: 'Failed' };
 
 function when(d?: string | null) {

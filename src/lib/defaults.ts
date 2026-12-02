@@ -392,6 +392,6 @@ export const defaultTranslation: TranslationSettings = {
   geminiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
   autoTranslate: true,
-  enabled: ['en', 'ar', 'ru', 'tr', 'zh', 'fr', 'de', 'es', 'ro', 'hi'],
+  enabled: ['en', 'ar', 'ru', 'tr', 'zh', 'fr', 'de', 'es', 'ro', 'hi', 'ur', 'fa', 'it', 'pt', 'nl', 'pl', 'id', 'ja', 'ko', 'bn', 'uk', 'kk'],
   showSwitcher: true,
 };
