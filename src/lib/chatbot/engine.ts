@@ -181,9 +181,13 @@ const GENERAL: { re: RegExp; a: string }[] = [
   { re: /\b(what('?s| is)( the| a)? (uae |dubai )?golden visa|golden visa (meaning|explained)|tell me about (the )?golden visa)\b/i, a: 'The UAE Golden Visa is a 10-year renewable residency for investors, property owners, entrepreneurs, skilled professionals and other talent. You do not need an employer sponsor, you can stay outside the UAE without losing it, and you can sponsor your family. Want to check which route fits you?' },
   { re: /\b(who is eligible|eligib|qualify|who can (apply|get))\b/i, a: 'Main routes: property owners (AED 2 million or more), investors and entrepreneurs, skilled professionals, outstanding talent, top students, and others set by the UAE authorities. Tell me a little about yourself and I will point you to the right route.' },
 ];
-function instantGeneral(text: string, lang: string): string | null {
+function instantGeneral(text: string, lang: string, locale = 'en'): string | null {
   const t = text.trim();
-  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好|hola|bonjour|salut|hallo|ciao|ol[aá]|oi|halo|hai|cze[sś][cć]|dzie[nń] dobry|merhaba|selam|bun[aă]|こんにちは|안녕|привіт|вітаю|сәлем|নমস্কার|হ্যালো|درود)(?![a-z])/i.test(t)) return GREET[lang] || GREET.English;
+  if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好|hola|bonjour|salut|hallo|ciao|ol[aá]|oi|halo|hai|cze[sś][cć]|dzie[nń] dobry|merhaba|selam|bun[aă]|こんにちは|안녕|привіт|вітаю|сәлем|নমস্কার|হ্যালো|درود)(?![a-z])/i.test(t)) {
+    // a one-word greeting in plain letters ("Ciao", "Halo"): answer in the language of the page they are on
+    const pageLang = lang === 'English' && locale !== 'en' ? visitorLanguage('\u00a0', locale) : lang;
+    return GREET[pageLang] || GREET[lang] || GREET.English;
+  }
   if (lang === 'English') for (const g of GENERAL) if (g.re.test(t)) return g.a;
   return null;
 }
@@ -343,7 +347,7 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
     }
   }
   if (lean && !masked.length) {
-    const general = instantGeneral(text, lang);
+    const general = instantGeneral(text, lang, input.locale);
     if (general) { await countReply(); return finish(general, null); }
   }
   if (lean && lang === 'English' && !masked.length) {
