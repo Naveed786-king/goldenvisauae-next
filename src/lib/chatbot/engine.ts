@@ -99,18 +99,56 @@ function instantFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string):
   return best ? best.a.slice(0, 700) : null;
 }
 
-/** The closest FAQ answer (looser than instantFaq) — used when the AI server is busy, so the visitor never waits */
-function bestFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): string | null {
-  const GENERIC = new Set(['golden', 'visa', 'uae', 'dubai', 'emirat', 'get', 'need', 'want', 'can', 'how', 'what', 'do', 'does', 'my', 'me', 'for', 'about', 'tell', 'please', 'the', 'is', 'a', 'i']);
-  const q = [...new Set(terms(question))].filter((w) => !GENERIC.has(w));
-  if (!q.length) return null;
+/** The closest FAQ answer — rare words that match the FAQ *question* count most, so "documents" never gets the "cost" answer */
+const SYNONYMS: [RegExp, string][] = [
+  [/\b(wife|husband|spouses?)\b/gi, 'spouse family'], [/\b(kids?|sons?|daughters?|child)\b/gi, 'children family'],
+  [/\b(mother|father|mom|mum|dad|parents?)\b/gi, 'parents family'], [/\b(fees?|price|prices|charges?|kitna|paisa|kharcha)\b/gi, 'cost'],
+  [/\b(papers?|docs?|documents?)\b/gi, 'documents'], [/\b(refused|rejected|reject|denied|rejection)\b/gi, 'rejected'],
+];
+export function bestFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): string | null {
+  const GENERIC = new Set(['golden', 'visa', 'uae', 'dubai', 'emirat', 'get', 'need', 'want', 'can', 'how', 'what', 'do', 'does', 'my', 'me', 'for', 'about', 'tell', 'please', 'the', 'is', 'a', 'i', 'it', 'you', 'your', 'we', 'our', 'with', 'and', 'or', 'to', 'of', 'in', 'on', 'be', 'are', 'there', 'add', 'long', 'much', 'many', 'if', 'will', 'should', 'which', 'when', 'who', 'any', 'also', 'people', 'person', 'persons', 'come', 'bring', 'join', 'possible', 'allowed']);
+  let qs = question;
+  for (const [re, add] of SYNONYMS) qs = qs.replace(re, ` ${add} `);
+  const q = [...new Set(terms(qs))].filter((w) => !GENERIC.has(w));
+  const faqs = k.lean.faqs;
+  if (!q.length || !faqs.length) return null;
+  const N = faqs.length;
+  const dfOf = (w: string) => { let df = 0; for (const f of faqs) if (f.t.has(w)) df++; return df; };
+  const weight = new Map(q.map((w) => { const df = dfOf(w); return [w, df ? Math.log(1 + N / df) : 2 * Math.log(1 + N)] as const; }));
+  const total = [...weight.values()].reduce((a, b) => a + b, 0);
   let best: { a: string; s: number } | null = null;
-  for (const f of k.lean.faqs) {
-    let s = 0;
-    for (const w of q) { if (f.qt.has(w)) s += 2; else if (f.t.has(w)) s += 1; }
-    if (s >= 2 && (!best || s > best.s)) best = { a: f.a, s };
+  for (const f of faqs) {
+    let s = 0; let inQuestion = 0; let covered = 0;
+    for (const w of q) {
+      const v = weight.get(w)!;
+      if (f.qt.has(w)) { s += 2 * v; inQuestion += v; covered += v; } else if (f.t.has(w)) { s += v; covered += v; }
+    }
+    // a clear match: most of what was asked is in this FAQ (words we have no FAQ for count heavily against it)
+    if (covered / total >= 0.5 && (inQuestion >= 0.9 ? s >= 2 : s >= 1.6) && (!best || s > best.s)) best = { a: f.a, s };
   }
-  return best ? best.a.slice(0, 700) : null;
+  return best ? best.a.slice(0, 650) : null;
+}
+
+/** Fast answer built from our own pages when the AI is busy: answers the question, gives the right link, advisor last */
+function smartFallback(k: Awaited<ReturnType<typeof knowledge>>, text: string, lang: string, posts: { title: string; slug: string }[]): { reply: string; handover: string | null } {
+  const t = text.toLowerCase();
+  const post = posts[0];
+  const read = post ? `\n\nFull guide: ${post.title} → /blog/${post.slug}` : '';
+  const advisor = '\n\nWant it checked for your own case? Tap WhatsApp and an advisor replies in minutes.';
+  if (lang !== 'English' && !/hinglish/i.test(lang)) {
+    const base = BUSY_REPLY[lang] || BUSY_REPLY.English;
+    return { reply: `${base}\n\n/apply · /services/golden-visa-cost${post ? ` · /blog/${post.slug}` : ''}`, handover: null };
+  }
+  if (/\b(apply|application|applying|start|begin|register|sign ?up|form)\b|apply kar|shuru/.test(t))
+    return { reply: `You can apply online right now at /apply — it takes about 5 minutes. After you submit, our advisor checks your documents and confirms every next step with you.${advisor}`, handover: null };
+  if (/\b(status|track|tracking)\b/.test(t))
+    return { reply: `You can check your application or visa status any time at /check-visa-status. If something looks wrong, an advisor can check it for you.${advisor}`, handover: null };
+  const faq = bestFaq(k, text);
+  const costy = /\b(cost|costs|price|fee|fees|charge|charges|how much|kitna|kitne|paisa|kharcha|budget)\b/.test(t);
+  if (faq) return { reply: `${faq}${costy ? '\n\nGet your exact total with our cost calculator: /services/golden-visa-cost' : ''}${read}${advisor}`, handover: null };
+  if (costy) return { reply: `Costs depend on your route and family size. Our cost calculator gives you the full total in a minute: /services/golden-visa-cost${read}${advisor}`, handover: null };
+  if (post) return { reply: `We have a detailed guide on this: ${post.title} → /blog/${post.slug}\n\nReady to start? Apply online at /apply.${advisor}`, handover: null };
+  return { reply: `That depends on your situation, so an advisor should confirm it for you — tap WhatsApp below and we reply in minutes. You can also apply online at /apply or see costs at /services/golden-visa-cost.`, handover: 'unknown' };
 }
 
 /** Instant answers for greetings and the most common general questions (no AI wait at all) */
@@ -262,12 +300,9 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
       // Own AI server is shared with article writing: never keep a visitor waiting more than ~10 s
       out = lean ? await withinMs(ask, Number(process.env.CHATBOT_MAX_WAIT_MS || 10_000)) : await ask;
       if (!out) {
-        const faq = lang === 'English' ? bestFaq(k, text) : null;
+        const fb = smartFallback(k, text, lang, posts);
         await countReply();
-        return finish(
-          faq ? `${faq}\n\nWant details for your own case? Tap WhatsApp and a consultant will reply right away.` : (BUSY_REPLY[lang] || BUSY_REPLY.English),
-          faq ? null : 'unknown',
-        );
+        return finish(fb.reply, fb.handover);
       }
     }
     await countReply();
