@@ -204,6 +204,9 @@ async function doTranslate(entity: Entity, id: string, locale: string, force: bo
   if (existing && !force) {
     if (existing.sourceHash === sourceHash) return 'skipped';
     const sameContent = (existing.sourceHash || '').split(':')[0] === contentHash;
+    // the text has not changed: keep the existing translation even if another engine made it (switching engines must
+    // never redo — or, when the new engine is down, overwrite — thousands of good translations)
+    if (sameContent && existing.status === 'auto') return 'skipped';
     if (existing.status === 'edited' && sameContent) return 'skipped'; // keep hand-made translations
     if (existing.status === 'edited' || existing.status === 'outdated') {
       if (existing.status !== 'outdated') await prisma.translation.update({ where: { id: existing.id }, data: { status: 'outdated' } });

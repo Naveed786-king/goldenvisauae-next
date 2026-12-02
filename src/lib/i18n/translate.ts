@@ -79,11 +79,8 @@ async function googleMany(texts: string[], target: string): Promise<string[]> {
     if (parts) batch.forEach((i, k) => (out[i] = parts![k].trim()));
     else {
       for (const i of batch) {
-        try {
-          out[i] = (await googleOne(texts[i], target)).trim();
-        } catch {
-          out[i] = texts[i];
-        }
+        // never save English as a "translation": a failed call fails the whole job (it is retried later)
+        out[i] = (await googleOne(texts[i], target)).trim();
         await sleep(120);
       }
     }
