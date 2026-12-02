@@ -393,10 +393,42 @@ const write: Stage = async (job, d, cfg) => {
   const { m } = await missionOf(d);
   const facts = await companyFacts(cfg);
   const minWords = m?.minWords || 1500;
-  const { system, prompt } = writePrompt(cfg, { brief: d.brief, focusKeyword: d.focusKeyword, facts: facts.text, news: d.news, minWords, maxWords: m?.maxWords || 2500 });
-  const a = await completeJson({ system, prompt, temperature: 0.75, maxTokens: 16000, timeoutMs: 230_000 });
+  // A draft that came out short is kept and EXPANDED with new sections (one AI call per tick), never thrown away
+  if (d.draft?.contentHtml && !isFakeAi()) {
+    const wc0 = words(stripHtml(d.draft.contentHtml)).length;
+    const heads = [...String(d.draft.contentHtml).matchAll(/<h2[^>]*>(.*?)<\/h2>/gi)].map((x) => stripHtml(x[1])).filter(Boolean);
+    const need = Math.max(400, Math.round(minWords - wc0));
+    const more = await completeJson({
+      system: `You are a senior writer for a UAE visa consultancy website. ${HUMAN_VOICE}\nReturn JSON only.`,
+      prompt: `ARTICLE TITLE: ${d.draft.title || d.brief?.title || ''}\nFOCUS KEYWORD: ${d.focusKeyword || ''}\nSECTIONS ALREADY WRITTEN (do NOT repeat them): ${heads.join(' | ') || '—'}\nCOMPANY FACTS (only facts you may state):\n${facts.text.slice(0, 2500)}\n\nWrite ${heads.length >= 6 ? 3 : 4} NEW, genuinely useful sections for this article, about ${need} words in total, that a reader still needs (for example practical steps, documents checklist, common mistakes, costs explained, real examples, who it suits). Use <h2> for each section title, then <p>, <ul><li>, or <ol><li>. No FAQ, no conclusion, no invented prices, laws or numbers.\nReturn JSON: {"sectionsHtml": "<h2>…</h2><p>…</p>…"}`,
+      temperature: 0.7,
+      maxTokens: 4000,
+      timeoutMs: 230_000,
+    });
+    const extra = cleanArticleHtml(String(more?.sectionsHtml || ''));
+    if (extra && words(stripHtml(extra)).length > 120) {
+      const html = String(d.draft.contentHtml);
+      // new sections go before a closing FAQ / conclusion section when there is one
+      const tail = [...html.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].reverse().find((x) => /faq|question|conclusion|final|summary|next step|bottom line/i.test(stripHtml(x[1])));
+      d.draft.contentHtml = tail && tail.index !== undefined ? html.slice(0, tail.index) + extra + html.slice(tail.index) : html + extra;
+    }
+    d.expanded = (d.expanded || 0) + 1;
+  } else {
+    const { system, prompt } = writePrompt(cfg, { brief: d.brief, focusKeyword: d.focusKeyword, facts: facts.text, news: d.news, minWords, maxWords: m?.maxWords || 2500 });
+    const a0 = await completeJson({ system, prompt, temperature: 0.75, maxTokens: 16000, timeoutMs: 230_000 });
+    if (!a0?.contentHtml) throw new Error('The writer returned no article text');
+    d.draft = a0;
+    d.expanded = 0;
+  }
+  const a = d.draft;
   const wc = words(stripHtml(a?.contentHtml || '')).length;
-  if (!a?.contentHtml || (!isFakeAi() && wc < minWords * 0.7)) throw new Error(`Article too short (${wc} words, need about ${minWords}) — never publishing thin content`);
+  if (!isFakeAi() && wc < minWords * 0.7) {
+    // still short: expand again on the next tick (up to 3 times), then start over with a fresh draft
+    if ((d.expanded || 0) < 3) return 'write';
+    d.draft = null;
+    throw new Error(`Article too short (${wc} words, need about ${minWords}) after 3 expansions — never publishing thin content`);
+  }
+  d.draft = null;
   d.article = a;
   d.rewrites = { quality: 0 };
   return 'edit';
