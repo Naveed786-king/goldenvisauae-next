@@ -185,12 +185,14 @@ function instantGeneral(text: string, lang: string, locale = 'en'): string | nul
   const t = text.trim();
   if (t.split(/\s+/).length <= 4 && /^(hi+|hello|hey|hii+|salam|salaam|assalam\w*|as-?salamu?\w*|marhaba|namaste|namaskar|good (morning|afternoon|evening)|مرحبا|السلام|سلام|नमस्ते|привет|здравствуйте|你好|您好|hola|bonjour|salut|hallo|ciao|ol[aá]|oi|halo|hai|cze[sś][cć]|dzie[nń] dobry|merhaba|selam|bun[aă]|こんにちは|안녕|привіт|вітаю|сәлем|নমস্কার|হ্যালো|درود)(?![a-z])/i.test(t)) {
     // a one-word greeting in plain letters ("Ciao", "Halo"): answer in the language of the page they are on
-    const pageLang = lang === 'English' && locale !== 'en' ? visitorLanguage('\u00a0', locale) : lang;
+    const pageLang = lang === 'English' && locale !== 'en' ? (LANG_NAME[locale] || lang) : lang;
     return GREET[pageLang] || GREET[lang] || GREET.English;
   }
   if (lang === 'English') for (const g of GENERAL) if (g.re.test(t)) return g.a;
   return null;
 }
+
+const LANG_NAME: Record<string, string> = { en: 'English', ar: 'Arabic', ru: 'Russian', fr: 'French', de: 'German', es: 'Spanish', it: 'Italian', tr: 'Turkish', zh: 'Chinese', hi: 'Hindi', ur: 'Urdu', fa: 'Persian', pt: 'Portuguese', ro: 'Romanian', nl: 'Dutch', pl: 'Polish', id: 'Indonesian', ja: 'Japanese', ko: 'Korean', bn: 'Bengali', uk: 'Ukrainian', kk: 'Kazakh' };
 
 const BUSY_REPLY: Record<string, string> = {
   English: 'Good question! Our consultant can give you the exact answer for your case right now — tap WhatsApp below and we will reply in minutes.',

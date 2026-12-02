@@ -45,6 +45,7 @@ async function googleOne(text: string, target: string, attempt = 0): Promise<str
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(target)}&dt=t`;
   const res = await fetch(url, {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000), // a hung request must never freeze the whole translation queue
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': 'Mozilla/5.0' },
     body: 'q=' + encodeURIComponent(text),
   });
@@ -103,6 +104,7 @@ async function googleMany(texts: string[], target: string): Promise<string[]> {
 /* ------------------------------------------------------------------ claude */
 async function claudeCall(apiKey: string, model: string, system: string, content: string, attempt = 0): Promise<string> {
   const res = await fetch('https://api.anthropic.com/v1/messages', {
+    signal: AbortSignal.timeout(120_000),
     method: 'POST',
     headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
     body: JSON.stringify({ model, max_tokens: 16000, system, messages: [{ role: 'user', content }] }),
@@ -136,6 +138,7 @@ async function claudeMany(texts: string[], locale: string, apiKey: string, model
 /* ------------------------------------------------------------------ gemini */
 async function geminiCall(apiKey: string, model: string, system: string, content: string, json: boolean, attempt = 0): Promise<string> {
   const res = await fetch(`${process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com'}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    signal: AbortSignal.timeout(120_000),
     method: 'POST',
     headers: { 'x-goog-api-key': apiKey, 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -191,7 +194,7 @@ async function deeplMany(texts: string[], locale: string, apiKey: string, html =
     body.set('source_lang', 'EN');
     body.set('target_lang', target);
     if (html) body.set('tag_handling', 'html');
-    const res = await fetch(`${host}/v2/translate`, { method: 'POST', headers: { Authorization: `DeepL-Auth-Key ${apiKey}` }, body });
+    const res = await fetch(`${host}/v2/translate`, { signal: AbortSignal.timeout(60_000), method: 'POST', headers: { Authorization: `DeepL-Auth-Key ${apiKey}` }, body });
     if (res.status === 403) throw new Error('DeepL API key is not valid - check it in Admin → Languages');
     if (res.status === 456) throw new Error('DeepL monthly limit reached');
     if (!res.ok) throw new Error(`DeepL HTTP ${res.status}`);
