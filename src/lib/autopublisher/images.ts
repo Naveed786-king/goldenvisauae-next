@@ -555,6 +555,21 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   return { ok: false, reason: reasons.join(' · '), attempts: maxAttempts };
 }
 
+/** Photo banner for an already published post (title + its own section words) on a photo from our library */
+export async function bannerFromLibrary(post: { title: string; content: string; excerpt?: string | null; slug: string }, cfg: AutoConfig, variant: number): Promise<PictureResult | null> {
+  const lib = await libraryPhoto(variant);
+  if (!lib) return null;
+  const brand = await coverBrand(cfg);
+  if (!brand) return null;
+  const headings = [...post.content.matchAll(/<h2[^>]*>([\s\S]*?)<\/h2>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean);
+  const bspec = bannerSpecFrom({ title: post.title, contentHtml: headings.map((h) => `<h2>${h}</h2>`).join('') }, '');
+  const visaCard = /visa card|residence card|emirates id|approval|issued|stamp/i.test(post.title) || variant % 3 === 0;
+  const words = { ...bannerText(bspec, post.title, shortClause(post.excerpt || '', 48), 'en'), visaCard };
+  const look: Look = { banner: { text: words, brand, visaCard, spec: bspec }, emblem: null };
+  const spec: PictureSpec = { kind: 'cover', purpose: post.title, alt: `${post.title} — UAE Golden Visa` } as PictureSpec;
+  return savePicture(spec, { topic: post.title, focusKeyword: post.slug }, lib.raw, await dhash(lib.raw), 100, 8, 1, look);
+}
+
 /** A plain cover photo we painted before (saved as "…-photo"), rotated so neighbouring articles differ */
 async function libraryPhoto(variant: number): Promise<{ raw: Buffer; url: string } | null> {
   const rows = await prisma.media.findMany({ where: { url: { contains: '-cover-photo' } }, orderBy: { createdAt: 'desc' }, take: 80, select: { url: true } });

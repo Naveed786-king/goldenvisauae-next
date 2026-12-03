@@ -1,3 +1,5 @@
+import { getGuideSpec } from '@/lib/autopublisher/guide-store';
+import { bannerFromLibrary } from '@/lib/autopublisher/images';
 import { ok, fail, refreshSite } from '@/lib/api';
 import { requireAdmin } from '@/lib/auth';
 import { getAutoConfig, publicConfig, saveAutoConfig, PROVIDERS, ProviderId } from '@/lib/autopublisher/config';
@@ -73,6 +75,34 @@ export async function POST(req: Request) {
     }
   }
 
+  if (action === 'bannerCovers') {
+    // published posts that still show the temporary guide card as their featured image get the photo banner
+    // (photo from our library + their own title and words); the guide card then shows inside the article
+    try {
+      const cfg = await getAutoConfig();
+      const where: any = body.slug ? { slug: String(body.slug) } : { status: 'published', cover: { contains: 'guide-cover' } };
+      const posts = await prisma.post.findMany({ where, orderBy: { publishedAt: 'desc' }, take: Math.min(30, Number(body.limit) || 8) });
+      const done: string[] = [];
+      let i = 0;
+      for (const p of posts) {
+        const res = await bannerFromLibrary({ title: p.title, content: p.content, excerpt: p.excerpt, slug: p.slug }, cfg, Date.now() + i++);
+        if (!res || !res.ok) continue;
+        let spec = await getGuideSpec(p.id);
+        if (!spec) {
+          const qa = p.content.match(/<div class="quick-answer">[\s\S]*?<p>(?!<strong>)([\s\S]*?)<\/p>/i)?.[1] || '';
+          spec = guideSpecFrom({ title: p.title, category: p.category, excerpt: p.excerpt || '', quickAnswer: qa, contentHtml: p.content.replace(/<div class="quick-answer">[\s\S]*?<\/div>/i, '') });
+        }
+        await saveGuideSpec(p.id, { ...spec, banner: res.banner });
+        await prisma.post.update({ where: { id: p.id }, data: { cover: res.url } });
+        done.push(p.slug);
+      }
+      refreshSite();
+      await autoLog('info', `Photo banner covers made for ${done.length} post(s) by ${s.email}`);
+      return ok({ done, left: await prisma.post.count({ where: { status: 'published', cover: { contains: 'guide-cover' } } }) });
+    } catch (e: any) {
+      return fail(e?.message || 'Banner covers failed');
+    }
+  }
   if (action === 'guideCovers') {
     // older posts get a Guide card cover too (drawn from their own text, in every language). Their old
     // cover file stays in Media. One post (slug) or the next `limit` posts without a guide card.
