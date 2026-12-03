@@ -179,6 +179,25 @@ async function geminiMany(texts: string[], locale: string, apiKey: string, model
   return out;
 }
 
+/* ------------------------------------------------------------------ King Maker (our own AI) */
+async function kingMakerMany(texts: string[], locale: string) {
+  const { kingMakerText } = await import('@/lib/autopublisher/ai');
+  const lang = localeInfo(locale).name;
+  const out: string[] = [];
+  for (let i = 0; i < texts.length; i += 40) {
+    const chunk = texts.slice(i, i + 40);
+    let arr: any = null;
+    for (let attempt = 0; attempt < 2 && !(Array.isArray(arr) && arr.length === chunk.length); attempt++) {
+      const raw = await kingMakerText(SYS(lang), `Translate each string in this JSON array into ${lang}. Reply with ONLY a JSON array of strings of the same length, in the same order.\n\n${JSON.stringify(chunk)}`, 6000);
+      const m = raw.match(/\[[\s\S]*\]/);
+      try { arr = m ? JSON.parse(m[0]) : null; } catch { arr = null; }
+    }
+    if (!Array.isArray(arr) || arr.length !== chunk.length) throw new Error('King Maker returned an invalid translation list');
+    out.push(...arr.map(String));
+  }
+  return out;
+}
+
 /* ------------------------------------------------------------------ deepl */
 async function deeplMany(texts: string[], locale: string, apiKey: string, html = false) {
   const target = localeInfo(locale).deepl;
@@ -220,7 +239,7 @@ export function providerModel(cfg: Cfg) {
 }
 
 function engineName(cfg: Cfg) {
-  return cfg.provider === 'claude' || cfg.provider === 'gemini' ? `${cfg.provider}-${providerModel(cfg)}` : cfg.provider;
+  return cfg.provider === 'claude' || cfg.provider === 'gemini' ? `${cfg.provider}-${providerModel(cfg)}` : cfg.provider === 'kingmaker' ? 'kingmaker-qwen2.5' : cfg.provider;
 }
 
 export async function translationConfig() {
@@ -288,6 +307,7 @@ async function translateLines(texts: string[], locale: string, opts: TrOpts = {}
     if (cfg.provider === 'gemini') translated = await geminiMany(todo, locale, providerKey(cfg), providerModel(cfg));
     else if (cfg.provider === 'claude') translated = await claudeMany(todo, locale, cfg.apiKey, providerModel(cfg));
     else if (cfg.provider === 'deepl') translated = await deeplMany(todo, locale, cfg.apiKey);
+    else if (cfg.provider === 'kingmaker') translated = await kingMakerMany(todo, locale);
     else translated = await googleMany(todo, localeInfo(locale).google);
     todo.forEach((t, k) => translated[k] && map.set(t, translated[k]));
     await memSet(locale, todo.map((t, k) => [t, translated[k]] as [string, string]));
@@ -308,7 +328,7 @@ export async function translateHtml(html: string, locale: string, opts: TrOpts =
   if (cachedWhole) return cachedWhole;
 
   if (opts.packOnly || notReadyReason(cfg)) return html; // no API key and no built-in translation for this text
-  if (cfg.provider === 'claude' || cfg.provider === 'deepl' || cfg.provider === 'gemini') {
+  if (cfg.provider === 'claude' || cfg.provider === 'deepl' || cfg.provider === 'gemini' || cfg.provider === 'kingmaker') {
     let out: string;
     const ask = `Translate the text inside this HTML. Keep every HTML tag and attribute (href, src, class, id) exactly as it is, translate image alt text and titles. Reply with ONLY the translated HTML.\n\n${html}`;
     if (cfg.provider === 'claude') {
@@ -317,6 +337,12 @@ export async function translateHtml(html: string, locale: string, opts: TrOpts =
     } else if (cfg.provider === 'gemini') {
       out = await geminiCall(providerKey(cfg), providerModel(cfg), SYS(localeInfo(locale).name), ask, false);
       out = out.replace(/^```(?:html)?\s*|\s*```$/g, '').trim();
+    } else if (cfg.provider === 'kingmaker') {
+      const { kingMakerText } = await import('@/lib/autopublisher/ai');
+      out = (await kingMakerText(SYS(localeInfo(locale).name), ask, Math.min(12000, Math.ceil(html.length / 2) + 1500))).replace(/^```(?:html)?\s*|\s*```$/g, '').trim();
+      // a reply with lost tags or no text is not a translation
+      const tags = (x: string) => (x.match(/<[a-z][^>]*>/gi) || []).length;
+      if (!out || tags(out) < tags(html) * 0.8) throw new Error('King Maker translation lost the page layout');
     } else {
       out = (await deeplMany([html], locale, cfg.apiKey, true))[0];
     }

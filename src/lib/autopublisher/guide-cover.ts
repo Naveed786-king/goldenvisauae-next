@@ -61,12 +61,21 @@ const clean = (s: string) => stripHtml(String(s || '')).replace(/\s+/g, ' ').tri
 
 /** A key point short enough for the card: the first clause when it is long enough, else cut at a word */
 export function shortPoint(s: string, max = 58): string {
-  let t = clean(s).replace(/[.;:]+$/, '');
+  // "Step 1: Secure financing — get a mortgage from…" → "Secure financing"
+  let t = clean(s).replace(/^(step|stage|phase)\s*\d+\s*[:.)\-–—]\s*/i, '').replace(/^\d+[.)]\s*/, '').replace(/[.;:]+$/, '');
   if (t.length <= max) return t;
-  const clause = t.split(/(?<=[,;:])\s+|\s+[—–-]\s+|\.\s+/)[0].replace(/[,;:]$/, '');
-  if (clause.length >= 16 && clause.length <= max) return clause;
-  t = t.slice(0, max + 1);
-  return t.slice(0, t.lastIndexOf(' ')).replace(/[,;:]$/, '').trim() || t.slice(0, max);
+  // the first complete clause that fits; never a sentence chopped in the middle ("… AED 3 million with a")
+  const cjk = /[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(t);
+  for (const part of t.split(/\s+[—–]\s+|:\s+|;\s+|\.\s+|,\s+(?=(?:and|but|or|so|which|with|while)\b)|\s+-\s+|[，；：。、—]/)) {
+    const c = part.replace(/[,;:.，；：。]+$/, '').trim();
+    if (c.length >= (cjk ? 5 : 12) && c.length <= max && (cjk || /\s/.test(c))) return c;
+  }
+  const comma = t.split(/,\s+/)[0].trim();
+  if (comma.length >= 12 && comma.length <= max) return comma;
+  // "Submit your documents to the DLD and pay the fees" → "Submit your documents to the DLD"
+  const lead = t.split(/\s+(?:and|with|from|so that|to ensure|before|after|including|и|та|і|ve|ile|et|und|y|e|en|dan|i|și|oraz|و|और|اور|এবং|және)\s+/i)[0].trim();
+  if (lead.length >= 16 && lead.length <= max && lead.split(/\s+/).length >= 3) return lead;
+  return ''; // too long to show whole: leave it off the card
 }
 
 const safe = (s: string) => !guaranteeFound(s).length && !/\b(guarantee|100%|instant approval|cheapest|best price)\b/i.test(s);
@@ -75,6 +84,11 @@ const safe = (s: string) => !guaranteeFound(s).length && !/\b(guarantee|100%|ins
 export function guideSpecFrom(a: { title: string; category?: string; excerpt?: string; quickAnswer?: string; contentHtml?: string; focusKeyword?: string }): GuideSpec {
   const src = articleParts(a.contentHtml || '', a.quickAnswer || '');
   const cand: { text: string; src: { t: 'li' | 'qa' | 'h2'; n: number } }[] = [];
+  // the article's own section headings first (short and complete), then list items, the quick answer last
+  src.h2.forEach((h, n) => {
+    const t = clean(h);
+    if (t && !/\?$/.test(t) && !/^(what|who|how|why|when|where|which|is|are|can|do|does|faq|frequently|conclusion|final|summary|how we can help)\b/i.test(t)) cand.push({ text: t, src: { t: 'h2', n } });
+  });
   // list items are short facts; at most 2 from each section so the card covers the whole article
   const perSection = new Map<number, number>();
   src.li.forEach((li, n) => {
@@ -85,18 +99,13 @@ export function guideSpecFrom(a: { title: string; category?: string; excerpt?: s
       cand.push({ text: t, src: { t: 'li', n } });
     }
   });
-  // then headings that state something (not questions like "What is …"), the quick answer last
-  src.h2.forEach((h, n) => {
-    const t = clean(h);
-    if (t && !/\?$/.test(t) && !/^(what|who|how|why|when|where|which|is|are|can|do|does|faq|frequently|conclusion|final|summary|how we can help)\b/i.test(t)) cand.push({ text: t, src: { t: 'h2', n } });
-  });
   src.qa.forEach((q, n) => q.length >= 20 && cand.push({ text: q, src: { t: 'qa', n } }));
   const points: GuidePoint[] = [];
   const seen = new Set<string>();
   for (const c of cand) {
     const text = shortPoint(c.text);
     const key = text.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 24);
-    if (text.length < 10 || seen.has(key) || !safe(text)) continue;
+    if (!text || text.length < 10 || seen.has(key) || !safe(text)) continue;
     seen.add(key);
     points.push({ text, icon: iconFor(text, points.map((p) => p.icon)), src: c.src });
     if (points.length === 5) break;
@@ -144,7 +153,9 @@ export function pointsFromTranslation(spec: GuideSpec, html: string, quickAnswer
     if (!raw) return null;
     // a translated heading may have turned into a question: keep the statement after it
     const text = /[?？؟]/.test(raw) ? raw.split(/[?？؟]\s*/).filter(Boolean).pop() || raw : raw;
-    out.push({ ...p, text: shortPoint(text, max) });
+    const short = shortPoint(text, max);
+    if (!short) continue; // a translated line too long to show whole is left off, never cut
+    out.push({ ...p, text: short });
   }
   return out;
 }

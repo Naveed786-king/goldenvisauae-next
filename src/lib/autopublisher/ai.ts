@@ -278,6 +278,15 @@ async function callOpenAiCompatible(id: ProviderId, key: string, model: string, 
   return out;
 }
 
+/** Plain text from our own King Maker server (streamed, so long jobs like translations do not time out) */
+export async function kingMakerText(system: string, prompt: string, maxTokens = 4000, timeoutMs = 15 * 60_000): Promise<string> {
+  const cfg = await getAutoConfig();
+  const key = await providerKey(cfg, 'kingmaker');
+  if (!key) throw new Error('No King Maker API key — add it in Auto Publisher → AI providers → King Maker');
+  const model = (cfg as any).providers?.kingmaker?.model || 'qwen2.5:7b';
+  return streamKingMaker(`${await kingMakerBase()}/chat/completions`, { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, { model, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], temperature: 0.2, max_tokens: maxTokens, stream: true }, timeoutMs);
+}
+
 async function streamKingMaker(url: string, headers: Record<string, string>, body: any, timeoutMs: number): Promise<string> {
   const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
   if (!res.ok || !res.body) {

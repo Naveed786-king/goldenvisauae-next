@@ -75,6 +75,24 @@ export async function POST(req: Request) {
     }
   }
 
+  if (action === 'refreshGuides') {
+    // rebuild the guide card words (whole points from the article's headings) for posts with a photo banner
+    try {
+      const posts = await prisma.post.findMany({ where: { status: 'published', cover: { contains: 'gvpro-' } }, orderBy: { publishedAt: 'desc' }, take: 400 });
+      let n = 0;
+      for (const p of posts) {
+        const old = await getGuideSpec(p.id);
+        const qa = p.content.match(/<div class="quick-answer">[\s\S]*?<p>(?!<strong>)([\s\S]*?)<\/p>/i)?.[1] || '';
+        const spec = guideSpecFrom({ title: p.title, category: p.category, excerpt: p.excerpt || '', quickAnswer: qa, contentHtml: p.content.replace(/<div class="quick-answer">[\s\S]*?<\/div>/i, '') });
+        await saveGuideSpec(p.id, { ...spec, banner: old?.banner });
+        n++;
+      }
+      refreshSite();
+      return ok({ refreshed: n });
+    } catch (e: any) {
+      return fail(e?.message || 'Refresh failed');
+    }
+  }
   if (action === 'bannerCovers') {
     // published posts that still show the temporary guide card as their featured image get the photo banner
     // (photo from our library + their own title and words); the guide card then shows inside the article

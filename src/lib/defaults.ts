@@ -373,7 +373,7 @@ export const APPLICATION_STATUSES: { value: string; label: string; progress: num
 export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'closed'];
 
 export type TranslationSettings = {
-  provider: 'gemini' | 'google' | 'claude' | 'deepl' | 'off';
+  provider: 'gemini' | 'google' | 'claude' | 'deepl' | 'kingmaker' | 'off';
   apiKey: string; // Claude or DeepL key
   model: string; // Claude model
   geminiKey: string; // Google Gemini key (aistudio.google.com/apikey)

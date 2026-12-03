@@ -25,15 +25,23 @@ export function guideImage(post: { id: string; cover?: string | null }, locale?:
 
 const esc = (s: string) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/** Article HTML with the guide card placed under the quick answer (or before the first section) */
+/** Article HTML with the guide card placed in the middle, before a section heading */
 export function withGuideFigure(content: string, post: { id: string; cover?: string | null; title?: string }, locale?: string): string {
   const src = guideImage(post, locale);
   if (!src || !content || content.includes('/covers/guide/')) return content;
   const fig = `<figure class="guide-card"><img src="${src}" alt="${esc(post.title || '')}" width="1600" height="900" loading="lazy" decoding="async"></figure>`;
+  // in the middle of the article, just before the section heading closest to the halfway point
+  // (not FAQ / conclusion); short articles: before the first section
+  const heads = [...content.matchAll(/<h2[\s>][\s\S]*?<\/h2>/gi)].filter((m) => !/faq|frequently|question|conclusion|final|summary|bottom line/i.test(m[0].replace(/<[^>]+>/g, '')));
+  if (heads.length) {
+    const mid = content.length / 2;
+    const pick = heads.length >= 3 ? heads.slice(1).reduce((a, b) => (Math.abs((b.index || 0) - mid) < Math.abs((a.index || 0) - mid) ? b : a)) : heads[0];
+    const at = pick.index || 0;
+    return content.slice(0, at) + fig + content.slice(at);
+  }
   const qa = content.match(/<div class="quick-answer">[\s\S]*?<\/div>/i);
   if (qa && qa.index !== undefined) return content.slice(0, qa.index + qa[0].length) + fig + content.slice(qa.index + qa[0].length);
-  const h2 = content.search(/<h2[\s>]/i);
-  return h2 >= 0 ? content.slice(0, h2) + fig + content.slice(h2) : fig + content;
+  return fig + content;
 }
 
 /** Same post list with each cover switched to its language version */
