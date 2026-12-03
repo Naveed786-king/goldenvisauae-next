@@ -261,10 +261,16 @@ function smartFallback(k: Awaited<ReturnType<typeof knowledge>>, text: string, l
   if (/\b(status|track|tracking)\b/.test(t))
     return { reply: `You can check your application or visa status any time at /check-visa-status. If something looks wrong, an advisor can check it for you.${advisor}`, handover: null };
   if (COSTY.test(text)) { const c = costAnswer(k, text); if (c) return { reply: c, handover: null }; }
+  // "which documents do I need": the matching service page's own document lines, not an FAQ about couriers
+  if (/\b(documents?|papers?|docs)\b/i.test(text) && /\b(need|needed|required|require|requirements?|list|which|what)\b/i.test(text)) {
+    const page = rankPages(k, text).find((x) => x.p.path.startsWith('/services/'))?.p;
+    const lines = page ? page.lines.filter((l) => /\b(passport|title deed|emirates id|photo|document|certificate|bank statement|noc|valuation|visa copy|contract)\b/i.test(l) && !/\?$/.test(l) && l.length < 400).slice(0, 5) : [];
+    if (page && lines.length) return { reply: `Documents for ${page.title}:\n${lines.map((l) => `• ${l}`).join('\n')}\n\nMore details: ${page.path}${advisor}`, handover: null };
+  }
   const faq = bestFaqDoc(k, text);
   if (faq) {
     // link the service page about this topic (a general FAQ page only when nothing better matches)
-    const link = top && (!faq.path || /^\/faqs?$/.test(faq.path) || top.path.startsWith('/services/')) ? top.path : faq.path || top?.path;
+    const link = top?.path.startsWith('/services/') ? top.path : faq.path && faq.path.startsWith('/services/') ? faq.path : '/services/golden-visa';
     const page = link ? k.pages.find((p) => p.path === link) : undefined;
     const lead = faq.path ? `${faq.q}\n` : '';
     return { reply: `${lead}${faq.a.slice(0, 650)}${page ? `\n\nMore details: ${page.title} → ${page.path}` : ''}${advisor}`, handover: null };
