@@ -3,7 +3,7 @@
 import { bannerSpecFrom, bannerText, shortClause, type BannerSpec } from './guide-cover';
 import sharp from 'sharp';
 import { prisma } from '@/lib/db';
-import { savePublicFile } from '@/lib/upload';
+import { readStored, savePublicFile } from '@/lib/upload';
 import { AutoConfig, KING_MAKER_FAST_BASE } from './config';
 import { AiError, completeJson, http, isFakeAi, providerKey } from './ai';
 import { autoLog, countAiCall } from './log';
@@ -496,7 +496,17 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
     try {
       raw = await generateImage(prompt, cfg, safeTry ? null : refImg, { openaiOnly: spec.kind === 'cover' });
     } catch (e: any) {
-      if (e instanceof AiError && (e.kind === 'quota' || e.kind === 'config')) throw e;
+      if (e instanceof AiError && (e.kind === 'quota' || e.kind === 'config')) {
+        // the photo banner must not wait forever for the picture engine: reuse one of our own good photos
+        if (spec.kind === 'cover' && look.banner) {
+          const lib = await libraryPhoto(ctx.variant).catch(() => null);
+          if (lib) {
+            await autoLog('info', `Picture engine busy (${String(e.message).slice(0, 80)}) — the banner uses a photo from our library with this article's title and words.`, ctx.jobId);
+            return remember(await savePicture({ ...spec, alt: safeAlt }, ctx, lib.raw, await dhash(lib.raw), 100, 8, attempt, look), 'library');
+          }
+        }
+        throw e;
+      }
       reasons.push(`attempt ${attempt}: ${e?.message || e}`);
       continue;
     }
@@ -543,6 +553,21 @@ export async function producePicture(spec: PictureSpec, ctx: { topic: string; fo
   }
   await autoLog('warn', `Picture failed after ${maxAttempts} attempts (${spec.kind}): ${reasons.join(' · ')}`, ctx.jobId);
   return { ok: false, reason: reasons.join(' · '), attempts: maxAttempts };
+}
+
+/** A plain cover photo we painted before (saved as "…-photo"), rotated so neighbouring articles differ */
+async function libraryPhoto(variant: number): Promise<{ raw: Buffer; url: string } | null> {
+  const rows = await prisma.media.findMany({ where: { url: { contains: '-cover-photo' } }, orderBy: { createdAt: 'desc' }, take: 80, select: { url: true } });
+  if (!rows.length) return null;
+  const used = new Set((await prisma.setting.findUnique({ where: { key: 'autopublisher:libraryPhotos' } }).then((r) => (r ? (JSON.parse(r.value) as string[]) : [])).catch(() => [])) as string[]);
+  const fresh = rows.filter((r) => !used.has(r.url));
+  const pool = fresh.length ? fresh : rows;
+  const pick = pool[Math.abs(variant + Date.now()) % pool.length];
+  const raw = await readStored(pick.url.replace(/^\/uploads\//, ''));
+  if (!raw) return null;
+  const next = [pick.url, ...[...used].filter((u) => u !== pick.url)].slice(0, Math.max(1, Math.floor(rows.length * 0.7)));
+  await prisma.setting.upsert({ where: { key: 'autopublisher:libraryPhotos' }, update: { value: JSON.stringify(next) }, create: { key: 'autopublisher:libraryPhotos', value: JSON.stringify(next) } }).catch(() => null);
+  return { raw, url: pick.url };
 }
 
 type Look = { banner?: { text: CoverText; brand: CoverBrand; visaCard?: boolean; spec?: BannerSpec }; emblem: Buffer | null; designed?: boolean; fullLogo?: { logo: Buffer; corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' } };
