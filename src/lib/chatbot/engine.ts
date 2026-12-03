@@ -190,7 +190,7 @@ function pickLines(page: PageDoc, question: string, max = 4): string[] {
 function pageAnswer(k: Awaited<ReturnType<typeof knowledge>>, question: string): { reply: string; path: string } | null {
   const best = rankPages(k, question)[0];
   if (!best) return null;
-  const lines = pickLines(best.p, question);
+  const lines = pickLines(best.p, question).filter((l) => l.toLowerCase() !== best.p.title.toLowerCase());
   if (!lines.length) return null;
   return { reply: `${lines.map((l) => `• ${l}`).join('\n')}\n\nMore details: ${best.p.title} → ${best.p.path}`, path: best.p.path };
 }
@@ -201,7 +201,8 @@ function costAnswer(k: Awaited<ReturnType<typeof knowledge>>, question: string):
   if (!page) return null;
   // a cost question about a specific service (e.g. "emirates id cost") uses that service page when it has figures
   const svc = rankPages(k, question).find((x) => x.p !== page && x.p.path.startsWith('/services/') && x.p.lines.some((l) => /\bAED\b|\d[\d,]{2,}/.test(l)));
-  const use = svc && svc.s > 6 ? svc.p : page;
+  const named = svc && [...new Set(terms(question))].some((w) => !PAGE_GENERIC.has(w) && !/^(cost|price|fee|charg|much)/.test(w) && svc.p.tt.has(w));
+  const use = svc && (named || svc.s > 6) ? svc.p : page;
   const figures = use.lines.filter((l) => /^[^.:]{2,40}: .{2,60}$/.test(l) && /\bAED\b|\d|fixed|free|quoted/i.test(l)).slice(0, 5);
   const lines = figures.length ? figures : pickLines(use, question, 4);
   if (!lines.length) return null;
@@ -236,6 +237,8 @@ function bestFaqDoc(k: Awaited<ReturnType<typeof knowledge>>, question: string):
       if (f.qt.has(w)) { s += 2 * v; inQuestion += v; covered += v; } else if (f.t.has(w)) { s += v; covered += v; }
     }
     // a clear match: most of what was asked is in this FAQ (words we have no FAQ for count heavily against it)
+    // page FAQs (short answers that lean on their question) must share real words with the question itself
+    if (f.path && inQuestion < 0.9) continue;
     if (covered / total >= 0.5 && (inQuestion >= 0.9 ? s >= 2 : s >= 1.6) && (!best || s > best.s)) best = { f, s };
   }
   return best ? best.f : null;
@@ -257,9 +260,11 @@ function smartFallback(k: Awaited<ReturnType<typeof knowledge>>, text: string, l
   if (COSTY.test(text)) { const c = costAnswer(k, text); if (c) return { reply: c, handover: null }; }
   const faq = bestFaqDoc(k, text);
   if (faq) {
-    const link = faq.path || top?.path;
+    // link the service page about this topic (a general FAQ page only when nothing better matches)
+    const link = top && (!faq.path || /^\/faqs?$/.test(faq.path) || top.path.startsWith('/services/')) ? top.path : faq.path || top?.path;
     const page = link ? k.pages.find((p) => p.path === link) : undefined;
-    return { reply: `${faq.a.slice(0, 650)}${page ? `\n\nMore details: ${page.title} → ${page.path}` : ''}${advisor}`, handover: null };
+    const lead = faq.path ? `${faq.q}\n` : '';
+    return { reply: `${lead}${faq.a.slice(0, 650)}${page ? `\n\nMore details: ${page.title} → ${page.path}` : ''}${advisor}`, handover: null };
   }
   const pa = pageAnswer(k, text);
   if (pa) return { reply: `${pa.reply}${advisor}`, handover: null };
@@ -477,6 +482,8 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
   if (lean && lang === 'English' && !masked.length) {
     const quick = instantFaq(k, text);
     if (quick) { await countReply(); return finish(quick, null); }
+    // a clear FAQ match (site or page FAQ): answer from our data at once, with the page link — no AI wait
+    if (bestFaqDoc(k, text)) { const fb = smartFallback(k, text, lang); await countReply(); return finish(fb.reply, fb.handover); }
   }
   const convo = history.slice(lean ? -4 : -10).map((m) => `${m.role === 'user' ? 'VISITOR' : 'ASSISTANT'}: ${lean ? m.text.slice(0, 300) : m.text}`).join('\n');
   const prompt = lean
