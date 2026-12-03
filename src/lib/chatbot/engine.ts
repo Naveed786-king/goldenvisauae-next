@@ -16,7 +16,7 @@ export type ChatReply = { sessionId: string; reply: string; handover: null | { u
 
 type PageDoc = { path: string; title: string; lines: string[]; text: string; t: Set<string>; tt: Set<string> };
 type FaqDoc = { q: string; a: string; t: Set<string>; qt: Set<string>; path?: string };
-const g = globalThis as unknown as { __chatKnow?: { at: number; text: string; posts: any[]; pages: PageDoc[]; lean: { facts: string; contact: string; faqs: FaqDoc[] } }; __chatClean?: number };
+const g = globalThis as unknown as { __chatKnow?: { at: number; text: string; posts: any[]; pages: PageDoc[]; site: { address: string; hours: string; phone: string; whatsapp: string }; lean: { facts: string; contact: string; faqs: FaqDoc[] } }; __chatClean?: number };
 
 const SKIP_KEYS = new Set(['id', 'type', 'icon', 'image', 'images', 'src', 'href', 'link', 'url', 'theme', 'layout', 'variant', 'align', 'style', 'bg', 'color', 'anchor', 'parentHref', 'video', 'logo', 'button', 'buttonHref', 'cta', 'ctaHref', 'crumb', 'parentLabel']);
 /** Readable lines from a page's content blocks: "Government fees: From AED 4,215", "Heading. Body…", and the page's own FAQs */
@@ -73,7 +73,7 @@ async function knowledge() {
   ].join('\n\n');
   const contact = `CONTACT: WhatsApp +${String(site?.whatsapp || '').replace(/\D/g, '')}, phone ${site?.phoneDisplay || site?.phone || ''}, office hours ${site?.hours || ''}, address ${site?.address || ''}.\nUSEFUL PAGES: cost calculator /services/golden-visa-cost · apply online /apply · check visa status /check-visa-status · contact /contact`;
   const lean = { facts: facts.text, contact, faqs: [...faqs.map((f): FaqDoc => ({ q: f.question, a: stripHtml(f.answer), t: new Set(terms(`${f.question} ${stripHtml(f.answer)}`)), qt: new Set(terms(f.question)) })), ...pageFaqs] };
-  g.__chatKnow = { at: Date.now(), text, lean, pages, posts: posts.map((p) => ({ ...p, t: new Set(terms(`${p.title} ${p.excerpt || ''}`)), body: stripHtml(p.content).slice(0, 1400) })) };
+  g.__chatKnow = { at: Date.now(), text, lean, pages, site: { address: String(site?.address || ''), hours: String(site?.hours || ''), phone: String(site?.phoneDisplay || site?.phone || ''), whatsapp: String(site?.whatsapp || '').replace(/\D/g, '') }, posts: posts.map((p) => ({ ...p, t: new Set(terms(`${p.title} ${p.excerpt || ''}`)), body: stripHtml(p.content).slice(0, 1400) })) };
   return g.__chatKnow;
 }
 
@@ -238,7 +238,7 @@ function bestFaqDoc(k: Awaited<ReturnType<typeof knowledge>>, question: string):
     }
     // a clear match: most of what was asked is in this FAQ (words we have no FAQ for count heavily against it)
     // page FAQs (short answers that lean on their question) must share real words with the question itself
-    if (f.path && inQuestion < 0.9) continue;
+    if (f.path && (inQuestion < 0.9 || inQuestion / total < 0.4)) continue;
     if (covered / total >= 0.5 && (inQuestion >= 0.9 ? s >= 2 : s >= 1.6) && (!best || s > best.s)) best = { f, s };
   }
   return best ? best.f : null;
@@ -469,6 +469,12 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
       await countReply();
       return finish('You can check your visa or application status any time at /check-visa-status. If anything looks wrong, tap WhatsApp below and an advisor will check it for you.', null);
     }
+  }
+  // Office, address, hours, phone: straight from our site settings
+  if (!masked.length && text.split(/\s+/).length <= 15 && (lang === 'English' || /hinglish/i.test(lang)) && /\b(office|address|location|located|where are you|where is your|visit you|timing|timings|hours|open|opening|phone number|call you|contact)\b/i.test(text) && !/\bdo i (have|need) to visit\b/i.test(text)) {
+    const c = k.site;
+    const parts = [c.address && `📍 Office: ${c.address}`, c.hours && `🕘 Hours: ${c.hours}`, c.phone && `📞 Phone: ${c.phone}`].filter(Boolean);
+    if (parts.length) { await countReply(); return finish(`${parts.join('\n')}\n\nYou don't need to visit — most of the process is done online and by WhatsApp. Contact page: /contact`, null, { topic: 'Contact details' }); }
   }
   // Cost questions: answer at once with the real figures from our cost page (or the matching service page)
   if (!masked.length && text.split(/\s+/).length <= 25 && (lang === 'English' || /hinglish/i.test(lang)) && COSTY.test(text)) {
