@@ -215,6 +215,7 @@ const SYNONYMS: [RegExp, string][] = [
   [/\b(mother|father|mom|mum|dad|parents?)\b/gi, 'parents family'], [/\b(fees?|price|prices|charges?|kitna|paisa|kharcha)\b/gi, 'cost'],
   [/\b(papers?|docs?|documents?)\b/gi, 'documents'], [/\b(refused|rejected|reject|denied|rejection)\b/gi, 'rejected'],
 ];
+const FAQ_INTENTS = [/\b(documents?|papers?|docs)\b/i, /\b(cost|costs|price|fees?|charges?|how much)\b/i, /\b(how long|how many days|processing time|timeline|how fast|how quick)\b/i, /\b(eligib\w*|qualif\w*|who can)\b/i, /\b(salary|income)\b/i];
 export function bestFaq(k: Awaited<ReturnType<typeof knowledge>>, question: string): string | null {
   return bestFaqDoc(k, question)?.a.slice(0, 650) ?? null;
 }
@@ -239,6 +240,8 @@ function bestFaqDoc(k: Awaited<ReturnType<typeof knowledge>>, question: string):
     // a clear match: most of what was asked is in this FAQ (words we have no FAQ for count heavily against it)
     // page FAQs (short answers that lean on their question) must share real words with the question itself
     if (f.path && (inQuestion < 0.9 || inQuestion / total < 0.4)) continue;
+    // same kind of question: "what documents…" never gets a "how long…" answer
+    if (FAQ_INTENTS.some((re) => re.test(question) && !re.test(f.q))) continue;
     if (covered / total >= 0.5 && (inQuestion >= 0.9 ? s >= 2 : s >= 1.6) && (!best || s > best.s)) best = { f, s };
   }
   return best ? best.f : null;
