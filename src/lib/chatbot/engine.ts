@@ -471,7 +471,7 @@ export async function handleMessage(input: { sessionId?: string; visitorId?: str
     }
   }
   // Office, address, hours, phone: straight from our site settings
-  if (!masked.length && text.split(/\s+/).length <= 15 && (lang === 'English' || /hinglish/i.test(lang)) && /\b(office|address|location|located|where are you|where is your|visit you|timing|timings|hours|open|opening|phone number|call you|contact)\b/i.test(text) && !/\bdo i (have|need) to visit\b/i.test(text)) {
+  if (!masked.length && text.split(/\s+/).length <= 15 && (lang === 'English' || /hinglish/i.test(lang)) && /\b(office|address|location|located|where are you|where is your|visit you|timing|timings|hours|opening|phone number|call you|contact)\b/i.test(text) && !/\bdo i (have|need) to visit\b/i.test(text)) {
     const c = k.site;
     const parts = [c.address && `📍 Office: ${c.address}`, c.hours && `🕘 Hours: ${c.hours}`, c.phone && `📞 Phone: ${c.phone}`].filter(Boolean);
     if (parts.length) { await countReply(); return finish(`${parts.join('\n')}\n\nYou don't need to visit — most of the process is done online and by WhatsApp. Contact page: /contact`, null, { topic: 'Contact details' }); }
